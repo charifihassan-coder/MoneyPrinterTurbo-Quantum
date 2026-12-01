@@ -998,12 +998,87 @@ def _normalize_script_paragraph_number(paragraph_number: int | None) -> int:
     return value
 
 
+SCRIPT_PRESETS: dict[str, str] = {
+    "viral_hook": (
+        "Structure the narration for maximum short-form retention: "
+        "1) Start immediately with a punchy 1-sentence scroll-stopping hook (first 3 seconds), "
+        "2) Deliver fast-paced, concrete insights or story beats with short spoken sentences, "
+        "3) End with a crisp, natural call-to-action or memorable takeaway."
+    ),
+    "explainer": (
+        "Structure the narration as a clear, authoritative explainer: "
+        "open with the core question or problem, explain 3 crisp takeaways in logical order, "
+        "and close with a 1-sentence summary."
+    ),
+    "storytelling": (
+        "Structure the narration as an engaging micro-story: "
+        "set a vivid scene in sentence one, build tension or a turning point in the middle, "
+        "and land a surprising or emotional payoff at the end."
+    ),
+    "listicle": (
+        "Structure the narration as a punchy numbered countdown or top-tips list: "
+        "hook with the promised number of insights, present each point briskly without filler, "
+        "and conclude with the strongest point last."
+    ),
+    "news_flash": (
+        "Structure the narration like a sharp breaking-news brief: "
+        "state the headline fact first, give essential context second, "
+        "and explain why it matters to the viewer last."
+    ),
+}
+
+_PAUSE_TAG_RE = re.compile(
+    r"\[(?:pause|pausa|停顿)\s*[:：]\s*\d+(?:\.\d+)?\s*(?:s|sec|seconds|秒)?\]",
+    re.IGNORECASE,
+)
+
+
+def _get_fallback_llm_providers(app_config=None) -> list[str]:
+    cfg = app_config if app_config is not None else config.app
+    raw = cfg.get("llm_fallback_providers", [])
+    if isinstance(raw, str):
+        items = [item.strip().lower() for item in raw.split(",") if item.strip()]
+    elif isinstance(raw, list):
+        items = [str(item).strip().lower() for item in raw if str(item).strip()]
+    else:
+        items = []
+    return list(dict.fromkeys(items))
+
+
+def generate_response_with_fallback(prompt: str, app_config=None) -> str:
+    """Invoke ``_generate_response`` and try configured ``llm_fallback_providers`` on failure."""
+    primary = _generate_response(prompt=prompt, app_config=app_config)
+    if isinstance(primary, str) and primary and not primary.startswith("Error: "):
+        return primary
+
+    base_cfg = dict(app_config if app_config is not None else config.app)
+    primary_provider = str(
+        base_cfg.get("llm_provider", DEFAULT_LLM_PROVIDER_ID) or DEFAULT_LLM_PROVIDER_ID
+    ).strip().lower()
+    fallbacks = [
+        p for p in _get_fallback_llm_providers(base_cfg) if p != primary_provider
+    ]
+    for fallback_provider in fallbacks:
+        logger.warning(
+            f"LLM primary provider '{primary_provider}' failed, trying fallback '{fallback_provider}'"
+        )
+        fallback_cfg = dict(base_cfg)
+        fallback_cfg["llm_provider"] = fallback_provider
+        candidate = _generate_response(prompt=prompt, app_config=fallback_cfg)
+        if isinstance(candidate, str) and candidate and not candidate.startswith("Error: "):
+            logger.info(f"LLM fallback provider '{fallback_provider}' succeeded")
+            return candidate
+    return primary
+
+
 def build_script_prompt(
     video_subject: str,
     language: str = "",
     paragraph_number: int = 1,
     video_script_prompt: str = "",
     custom_system_prompt: str = "",
+    script_preset: str = "",
+    target_duration_seconds: int | None = None,
 ) -> str:
     paragraph_number = _normalize_script_paragraph_number(paragraph_number)
     video_script_prompt = _limit_script_text(
@@ -1024,11 +1099,22 @@ def build_script_prompt(
 """.rstrip()
     if language:
         prompt += f"\n- language: {language}"
-    if video_script_prompt:
+    if target_duration_seconds and target_duration_seconds > 0:
+        approx_words = max(15, int(round(int(target_duration_seconds) * 2.5)))
+        prompt += (
+            f"\n- target spoken duration: ~{int(target_duration_seconds)} seconds "
+            f"(approximately {approx_words} words at natural speaking pace)"
+        )
+    preset_key = (script_preset or "").strip().lower()
+    preset_guidance = SCRIPT_PRESETS.get(preset_key, "")
+    combined_requirements = "\n".join(
+        part for part in (preset_guidance, video_script_prompt) if part
+    ).strip()
+    if combined_requirements:
         prompt += f"""
 
 # Additional User Requirements:
-{video_script_prompt}
+{combined_requirements}
 """.rstrip()
 
     return prompt
@@ -1041,6 +1127,8 @@ def generate_script(
     video_script_prompt: str = "",
     custom_system_prompt: str = "",
     app_config=None,
+    script_preset: str = "",
+    target_duration_seconds: int | None = None,
 ) -> str:
     paragraph_number = _normalize_script_paragraph_number(paragraph_number)
     video_script_prompt = _limit_script_text(
@@ -1055,11 +1143,14 @@ def generate_script(
         paragraph_number=paragraph_number,
         video_script_prompt=video_script_prompt,
         custom_system_prompt=custom_system_prompt,
+        script_preset=script_preset,
+        target_duration_seconds=target_duration_seconds,
     )
     final_script = ""
     logger.info(
         "generating video script: "
         f"subject={video_subject}, paragraph_number={paragraph_number}, "
+        f"preset={script_preset or 'default'}, "
         f"has_custom_prompt={bool(video_script_prompt.strip())}, "
         f"has_custom_system_prompt={bool(custom_system_prompt.strip())}"
     )
@@ -1083,11 +1174,25 @@ def generate_script(
             response,
         )
 
+        # Preserve explicit TTS pause tags like [pause: 1.5s] while stripping
+        # markdown / stage-direction brackets.
+        saved_pauses: list[str] = []
+
+        def _stash_pause(match: re.Match) -> str:
+            token = f"__MPT_PAUSE_{len(saved_pauses)}__"
+            saved_pauses.append(match.group(0))
+            return token
+
+        response = _PAUSE_TAG_RE.sub(_stash_pause, response)
+
         # Remove markdown syntax.  Use non-greedy .*? so each bracket/paren
         # group is removed independently; the greedy form would eat all text
         # between the first opener and the last closer on the same line.
         response = re.sub(r"\[.*?\]", "", response)
         response = re.sub(r"\(.*?\)", "", response)
+
+        for idx, original_pause in enumerate(saved_pauses):
+            response = response.replace(f"__MPT_PAUSE_{idx}__", original_pause)
 
         # Split the script into paragraphs
         paragraphs = response.split("\n\n")
@@ -1635,6 +1740,55 @@ def generate_social_metadata(
 
     logger.warning("falling back to heuristic social metadata")
     return _fallback_social_metadata(video_subject, video_script, platform)
+
+
+def generate_scene_visual_prompts(
+    video_subject: str,
+    video_script: str,
+    amount: int = 6,
+    style_hint: str = "",
+) -> List[str]:
+    """Generate rich, chronologically ordered visual prompts for AI video/image generators."""
+    amount = max(1, min(12, int(amount)))
+    style_clause = f"\n- Visual style consistency: {style_hint.strip()}" if style_hint.strip() else ""
+    prompt = f"""
+# Role: Visual Director for Short-Form AI Video Generation
+
+## Goals:
+Create {amount} chronological visual scene prompts in English that match the narration script from opening hook to finale.
+
+## Constraints:
+1. Return ONLY a JSON array of {amount} concise English cinematography prompts (12-25 words each).
+2. Describe subject, setting, lighting, composition, and subtle camera motion (no text-in-image, no watermarks).
+3. Maintain a coherent visual aesthetic across all scenes.{style_clause}
+
+## Video Subject:
+{video_subject}
+
+## Video Script:
+{video_script}
+""".strip()
+
+    try:
+        with _json_answer():
+            response = generate_response_with_fallback(prompt)
+        if isinstance(response, str) and not response.startswith("Error: "):
+            cleaned = _strip_code_fence(response)
+            match = re.search(r"\[.*\]", cleaned, re.DOTALL)
+            parsed = json.loads(match.group(0) if match else cleaned)
+            if isinstance(parsed, list):
+                prompts = [str(item).strip() for item in parsed if str(item).strip()]
+                if prompts:
+                    return prompts[:amount]
+    except Exception as exc:
+        logger.warning(f"failed to generate scene visual prompts, falling back to terms: {exc}")
+
+    return generate_terms(
+        video_subject=video_subject,
+        video_script=video_script,
+        amount=amount,
+        match_script_order=True,
+    )
 
 
 if __name__ == "__main__":

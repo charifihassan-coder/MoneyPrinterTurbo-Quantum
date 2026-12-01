@@ -2132,7 +2132,9 @@ class TestTaskService(unittest.TestCase):
                 )
                 cross_post.assert_called_once()
                 call = cross_post.call_args
-                self.assertEqual(call.kwargs["title"], "Watch this coffee ritual.")
+                self.assertEqual(
+                    call.kwargs["title"], "Watch this coffee ritual.\n\n#coffee"
+                )
                 self.assertEqual(call.kwargs["platforms"], list(platforms))
                 self.assertIsNone(call.kwargs["youtube_extra"])
                 task = state.get_task(task_id)

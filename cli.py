@@ -2,15 +2,19 @@ from __future__ import annotations
 
 import argparse
 import copy
+import csv
+import io
 import json
 import math
 import os
 import re
 import shutil
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import TYPE_CHECKING, Any, Sequence
 from uuid import UUID, uuid4
 
+import yaml
 from loguru import logger
 
 if TYPE_CHECKING:
@@ -188,6 +192,11 @@ _TRANSITION_MODE_VALUES = {
     "slide-out": "SlideOut",
     "zoom-in": "ZoomIn",
     "zoom-out": "ZoomOut",
+    "cross-dissolve": "CrossDissolve",
+    "wipe-left": "WipeLeft",
+    "smooth-left": "SmoothLeft",
+    "smooth-right": "SmoothRight",
+    "flash-white": "FlashWhite",
 }
 
 # 单任务 argparse 和批量清单必须共享同一份字幕位置取值，避免再次出现
@@ -198,13 +207,16 @@ _SUBTITLE_POSITION_VALUES = (
     "center",
     "bottom",
     "two_thirds_bottom",
+    "tiktok_safe",
+    "reels_safe",
+    "shorts_safe",
     "custom",
 )
 
 # 字幕展示模式与入场动画由 WebUI 保存进 [ui]。两者随「逐词字幕 + 弹跳动画」
 # 加入时只改了 WebUI 与模型字段默认值，命令行一直缺少开关。取值需与
 # app/models/schema.py 的 _SUBTITLE_DISPLAY_MODES / _SUBTITLE_ANIMATIONS 一致。
-_SUBTITLE_DISPLAY_MODE_VALUES = ("sentence", "word_by_word")
+_SUBTITLE_DISPLAY_MODE_VALUES = ("sentence", "word_by_word", "karaoke")
 _SUBTITLE_ANIMATION_VALUES = ("none", "pop_spring")
 
 
@@ -220,17 +232,19 @@ def _transition_mode(value: str) -> str | None:
 
 def _video_fit_mode(value: str) -> str:
     normalized = value.strip().lower()
-    if normalized not in {"cover", "contain"}:
+    if normalized not in {"cover", "contain", "blur_pad"}:
         raise argparse.ArgumentTypeError(
-            "video-fit-mode must be one of: cover, contain"
+            "video-fit-mode must be one of: cover, contain, blur_pad"
         )
     return normalized
 
 
 def _image_motion(value: str) -> str:
     normalized = value.strip().lower()
-    if normalized not in {"static", "zoom"}:
-        raise argparse.ArgumentTypeError("image-motion must be one of: static, zoom")
+    if normalized not in {"static", "zoom", "zoom_out", "pan_left", "pan_right", "ken_burns"}:
+        raise argparse.ArgumentTypeError(
+            "image-motion must be one of: static, zoom, zoom_out, pan_left, pan_right, ken_burns"
+        )
     return normalized
 
 
@@ -746,9 +760,103 @@ Batch manifests:
         default=None,
         metavar="PATH",
         help=(
-            "UTF-8 JSON array or JSONL task manifest; conflicts with --task-id and "
+            "UTF-8 JSON array, JSONL, CSV, or YAML task manifest; conflicts with --task-id and "
             "generates a UUID for every task"
         ),
+    )
+    execution_group.add_argument(
+        "--workers",
+        type=_positive_int,
+        default=1,
+        help="concurrent batch workers when running --batch-file (default: 1)",
+    )
+    execution_group.add_argument(
+        "--fail-fast",
+        action="store_true",
+        default=False,
+        help="stop submitting remaining batch tasks after the first failure",
+    )
+    execution_group.add_argument(
+        "--resume-batch",
+        default=None,
+        metavar="PATH",
+        help="JSONL checkpoint file recording completed batch indices so reruns skip finished tasks",
+    )
+    execution_group.add_argument(
+        "--output-dir",
+        default=None,
+        metavar="DIR",
+        help="optional directory where finished final MP4 videos are copied after rendering",
+    )
+    execution_group.add_argument(
+        "--resume",
+        action="store_true",
+        default=False,
+        help="resume an existing --task-id from its last verified stage checkpoint",
+    )
+    execution_group.add_argument(
+        "--start-from",
+        choices=_PIPELINE_STAGES,
+        default=None,
+        help="explicit pipeline stage to restart from when resuming an existing --task-id",
+    )
+    execution_group.add_argument(
+        "--await-publish",
+        action="store_true",
+        default=False,
+        help="wait for Upload-Post cross-posting to finish and include final publish status in output",
+    )
+    execution_group.add_argument(
+        "--script-preset",
+        choices=("viral_hook", "explainer", "storytelling", "listicle", "news_flash"),
+        default=None,
+        help="narrative structure preset for LLM script generation",
+    )
+    execution_group.add_argument(
+        "--target-duration",
+        type=_positive_int,
+        default=None,
+        help="target narration duration in seconds (guides script word count)",
+    )
+    execution_group.add_argument(
+        "--audio-ducking",
+        default=None,
+        action=argparse.BooleanOptionalAction,
+        help="enable FFmpeg sidechaincompress BGM ducking under voiceover",
+    )
+    execution_group.add_argument(
+        "--audio-loudnorm",
+        default=None,
+        action=argparse.BooleanOptionalAction,
+        help="enable EBU R128 (-14 LUFS) audio loudness normalization and peak limiter",
+    )
+    execution_group.add_argument(
+        "--progress-bar",
+        default=None,
+        action=argparse.BooleanOptionalAction,
+        help="burn a retention progress bar along the bottom edge of the video",
+    )
+    execution_group.add_argument(
+        "--hook-title",
+        default=None,
+        help="optional opening hook title banner text overlaid during the first seconds",
+    )
+    execution_group.add_argument(
+        "--generate-thumbnail",
+        default=None,
+        action=argparse.BooleanOptionalAction,
+        help="extract a cover-1.jpg thumbnail frame alongside each rendered video",
+    )
+    execution_group.add_argument(
+        "--export-seo-metadata",
+        default=None,
+        action=argparse.BooleanOptionalAction,
+        help="export per-platform titles, captions, and hashtags to metadata.json",
+    )
+    execution_group.add_argument(
+        "--webhook-url",
+        default=None,
+        help="optional HTTP(S) webhook URL notified on task completion or failure",
     )
     args = parser.parse_args(argv)
 
@@ -1129,7 +1237,84 @@ def build_video_params(args: argparse.Namespace) -> VideoParams:
         elif ui_enabled is True:
             params_kwargs["text_background_color"] = True
 
+    for attr_name, param_key in (
+        ("script_preset", "script_preset"),
+        ("target_duration", "target_duration_seconds"),
+        ("audio_ducking", "audio_ducking_enabled"),
+        ("audio_loudnorm", "audio_loudnorm_enabled"),
+        ("progress_bar", "progress_bar_enabled"),
+        ("hook_title", "hook_title_text"),
+        ("generate_thumbnail", "generate_thumbnail"),
+        ("export_seo_metadata", "export_seo_metadata"),
+        ("webhook_url", "webhook_url"),
+    ):
+        val = getattr(args, attr_name, None)
+        if val is not None:
+            params_kwargs[param_key] = val
+
     return VideoParams(**params_kwargs)
+
+
+def _coerce_csv_row(row: dict[str, str | None]) -> dict[str, Any]:
+    """Convert non-empty CSV cells into typed VideoParams dictionary fields."""
+    entry: dict[str, Any] = {}
+    bool_fields = {
+        "match_materials_to_script",
+        "subtitle_enabled",
+        "rounded_subtitle_background",
+        "subtitle_uppercase",
+        "subtitle_shadow",
+        "audio_ducking_enabled",
+        "audio_loudnorm_enabled",
+        "progress_bar_enabled",
+        "generate_thumbnail",
+        "export_seo_metadata",
+    }
+    int_fields = {
+        "video_clip_duration",
+        "video_count",
+        "font_size",
+        "n_threads",
+        "paragraph_number",
+        "subtitle_max_words_per_line",
+        "target_duration_seconds",
+    }
+    float_fields = {
+        "video_clip_speed",
+        "voice_volume",
+        "voice_rate",
+        "bgm_volume",
+        "custom_position",
+        "stroke_width",
+        "video_transition_duration",
+        "bgm_fade_in_seconds",
+        "bgm_fade_out_seconds",
+        "hook_title_duration",
+    }
+    for raw_key, raw_val in row.items():
+        if raw_key is None or raw_val is None:
+            continue
+        key = raw_key.strip()
+        val = raw_val.strip()
+        if not key or val == "":
+            continue
+        if key in bool_fields:
+            entry[key] = val.lower() in ("1", "true", "yes", "on")
+        elif key in int_fields:
+            try:
+                entry[key] = int(val)
+            except ValueError as exc:
+                raise ValueError(f"invalid integer for CSV field {key!r}: {val!r}") from exc
+        elif key in float_fields:
+            try:
+                entry[key] = float(val)
+            except ValueError as exc:
+                raise ValueError(f"invalid float for CSV field {key!r}: {val!r}") from exc
+        elif key == "video_terms" and ";" in val:
+            entry[key] = [part.strip() for part in val.split(";") if part.strip()]
+        else:
+            entry[key] = val
+    return entry
 
 
 def _load_batch_manifest(raw_path: str) -> tuple[str, list[dict[str, Any]]]:
@@ -1158,7 +1343,22 @@ def _load_batch_manifest(raw_path: str) -> tuple[str, list[dict[str, Any]]]:
     if not text.strip():
         raise ValueError("batch manifest must contain at least one task")
 
-    if text.lstrip().startswith("["):
+    ext = os.path.splitext(manifest_path)[1].lower()
+    if ext == ".csv":
+        reader = csv.DictReader(io.StringIO(text))
+        entries = [_coerce_csv_row(row) for row in reader if any((v or "").strip() for v in row.values())]
+    elif ext in (".yaml", ".yml"):
+        try:
+            parsed_yaml = yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            raise ValueError(f"invalid YAML in batch manifest: {exc}") from exc
+        if isinstance(parsed_yaml, dict) and isinstance(parsed_yaml.get("tasks"), list):
+            entries = parsed_yaml["tasks"]
+        elif isinstance(parsed_yaml, list):
+            entries = parsed_yaml
+        else:
+            raise ValueError("batch manifest YAML must be a list or mapping with a 'tasks' list")
+    elif text.lstrip().startswith("["):
         try:
             parsed = json.loads(text)
         except json.JSONDecodeError as exc:
@@ -1773,24 +1973,80 @@ def prepare_cli_files(params: VideoParams, stop_at: str) -> None:
         raise
 
 
+def _export_task_outputs(output_dir: str | None, index: int, task_id: str, result: Any) -> None:
+    if not output_dir or not isinstance(result, dict):
+        return
+    videos = result.get("videos")
+    if not isinstance(videos, list) or not videos:
+        return
+    os.makedirs(output_dir, exist_ok=True)
+    for vid_idx, src_path in enumerate(videos, start=1):
+        if isinstance(src_path, str) and os.path.isfile(src_path):
+            ext = os.path.splitext(src_path)[1] or ".mp4"
+            dest_name = f"task-{index:03d}-{task_id}-{vid_idx}{ext}"
+            shutil.copy2(src_path, os.path.join(output_dir, dest_name))
+
+
+def _load_batch_resume_state(state_path: str | None) -> dict[int, dict[str, Any]]:
+    completed: dict[int, dict[str, Any]] = {}
+    if not state_path or not os.path.isfile(state_path):
+        return completed
+    try:
+        with open(state_path, "r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                record = json.loads(line)
+                if isinstance(record, dict) and record.get("status") == "succeeded":
+                    idx = record.get("index")
+                    if isinstance(idx, int):
+                        completed[idx] = record
+    except (OSError, ValueError) as exc:
+        logger.warning(f"failed to load batch resume state {state_path}: {exc}")
+    return completed
+
+
+def _append_batch_resume_record(state_path: str | None, summary: dict[str, Any]) -> None:
+    if not state_path:
+        return
+    parent = os.path.dirname(os.path.abspath(state_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(state_path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(summary, ensure_ascii=False, default=str) + "\n")
+        fh.flush()
+
+
 def _run_batch_tasks(args: argparse.Namespace, tasks: list[VideoParams]) -> int:
     from app.services import task as tm
     from app.utils import utils
 
-    task_summaries: list[dict[str, Any]] = []
-    used_task_ids: set[str] = set()
-    failed_count = 0
+    workers = max(1, int(getattr(args, "workers", 1) or 1))
+    fail_fast = bool(getattr(args, "fail_fast", False))
+    resume_state_path = getattr(args, "resume_batch", None)
+    output_dir = getattr(args, "output_dir", None)
+    await_publish = bool(getattr(args, "await_publish", False))
+    previously_succeeded = _load_batch_resume_state(resume_state_path)
 
+    used_task_ids: set[str] = set()
+    assigned: list[tuple[int, str, VideoParams]] = []
     for index, params in enumerate(tasks, start=1):
         task_id = utils.get_uuid()
         if task_id in used_task_ids:
             task_id = str(uuid4())
         used_task_ids.add(task_id)
+        assigned.append((index, task_id, params))
+
+    def _execute_one(index: int, task_id: str, params: VideoParams) -> dict[str, Any]:
+        if index in previously_succeeded:
+            logger.info(f"skipping already-succeeded batch task index={index}")
+            return previously_succeeded[index]
+
         logger.info(
             f"start CLI batch task: index={index}, task_id={task_id}, "
             f"stop_at={args.stop_at}"
         )
-
         result = None
         failed_stage = None
         error = None
@@ -1801,6 +2057,10 @@ def _run_batch_tasks(args: argparse.Namespace, tasks: list[VideoParams]) -> int:
                 stop_at=args.stop_at,
                 allow_server_file_input=True,
             )
+            if await_publish and isinstance(result, dict) and result.get("cross_post_state"):
+                updated = tm.wait_for_cross_post(task_id)
+                if isinstance(updated, dict):
+                    result = {**result, **{k: updated.get(k) for k in ("cross_post_state", "cross_post_results", "cross_post_error")}}
         except Exception as exc:
             failed_stage = "runtime"
             error = str(exc)
@@ -1815,6 +2075,9 @@ def _run_batch_tasks(args: argparse.Namespace, tasks: list[VideoParams]) -> int:
             elif result.get("state") == tm.const.TASK_STATE_FAILED:
                 failed_stage = result.get("failed_stage") or "unknown"
                 error = result.get("error") or "unknown task error"
+            elif await_publish and result.get("cross_post_state") == tm.const.CROSS_POST_STATE_FAILED:
+                failed_stage = "cross_post"
+                error = result.get("cross_post_error") or "cross-post failed"
 
             if error is not None:
                 logger.error(
@@ -1823,19 +2086,37 @@ def _run_batch_tasks(args: argparse.Namespace, tasks: list[VideoParams]) -> int:
                 )
 
         status = "failed" if error is not None else "succeeded"
-        if status == "failed":
-            failed_count += 1
-        task_summaries.append(
-            {
-                "index": index,
-                "task_id": task_id,
-                "status": status,
-                "result": result,
-                "failed_stage": failed_stage,
-                "error": error,
-            }
-        )
+        if status == "succeeded":
+            _export_task_outputs(output_dir, index, task_id, result)
+        summary = {
+            "index": index,
+            "task_id": task_id,
+            "status": status,
+            "result": result,
+            "failed_stage": failed_stage,
+            "error": error,
+        }
+        _append_batch_resume_record(resume_state_path, summary)
+        return summary
 
+    task_summaries: list[dict[str, Any]] = []
+    if workers <= 1:
+        for index, task_id, params in assigned:
+            summary = _execute_one(index, task_id, params)
+            task_summaries.append(summary)
+            if fail_fast and summary["status"] == "failed":
+                break
+    else:
+        with ThreadPoolExecutor(max_workers=min(workers, len(assigned))) as pool:
+            futures = {
+                pool.submit(_execute_one, index, task_id, params): index
+                for index, task_id, params in assigned
+            }
+            for fut in as_completed(futures):
+                task_summaries.append(fut.result())
+        task_summaries.sort(key=lambda item: item["index"])
+
+    failed_count = sum(1 for item in task_summaries if item["status"] == "failed")
     print(
         json.dumps(
             {
@@ -1880,6 +2161,11 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
 
     task_id = args.task_id or utils.get_uuid()
     logger.info(f"start CLI task: task_id={task_id}, stop_at={args.stop_at}")
+    resume_kwargs: dict[str, Any] = {}
+    if getattr(args, "resume", False):
+        resume_kwargs["resume_from_checkpoint"] = True
+    if getattr(args, "start_from", None):
+        resume_kwargs["start_from"] = args.start_from
     try:
         result = tm.start(
             task_id=task_id,
@@ -1889,7 +2175,12 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
             # Preserve support for arbitrary local audio paths without weakening the
             # task service's secure default for API and WebUI callers.
             allow_server_file_input=True,
+            **resume_kwargs,
         )
+        if getattr(args, "await_publish", False) and isinstance(result, dict) and result.get("cross_post_state"):
+            updated = tm.wait_for_cross_post(task_id)
+            if isinstance(updated, dict):
+                result = {**result, **{k: updated.get(k) for k in ("cross_post_state", "cross_post_results", "cross_post_error")}}
     except Exception as exc:
         logger.exception(
             f"CLI task failed with an unexpected error: task_id={task_id}, error={exc}"
@@ -1906,7 +2197,10 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
             print(json.dumps({"task_id": task_id, "result": result}, ensure_ascii=False))
         return 1
 
+    _export_task_outputs(getattr(args, "output_dir", None), 1, task_id, result)
     print(json.dumps({"task_id": task_id, "result": result}, ensure_ascii=False))
+    if getattr(args, "await_publish", False) and result.get("cross_post_state") == tm.const.CROSS_POST_STATE_FAILED:
+        return 1
     return 0
 
 

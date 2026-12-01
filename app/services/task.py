@@ -18,9 +18,11 @@ from app.models.schema import VideoConcatMode, VideoParams
 from app.services import bgm as bgm_service
 from app.services import (
     aigei,
+    checkpoints,
     codex_image,
     codex_oauth,
     elevenlabs_music,
+    ffmpeg_pipeline,
     generation_progress,
     infistar_video,
     jalapeno_video,
@@ -29,6 +31,7 @@ from app.services import (
     material,
     metaso_minimax,
     muapi,
+    notifications,
     ofox,
     render_backend,
     sonilo,
@@ -372,12 +375,20 @@ def generate_script(task_id, params):
     logger.info("\n\n## generating video script")
     video_script = params.video_script.strip()
     if not video_script:
+        extra_kwargs = {}
+        script_preset = getattr(params, "script_preset", "")
+        if script_preset:
+            extra_kwargs["script_preset"] = script_preset
+        target_duration = getattr(params, "target_duration_seconds", None)
+        if target_duration:
+            extra_kwargs["target_duration_seconds"] = target_duration
         video_script = llm.generate_script(
             video_subject=params.video_subject,
             language=params.video_language,
             paragraph_number=params.paragraph_number,
             video_script_prompt=params.video_script_prompt,
             custom_system_prompt=params.custom_system_prompt,
+            **extra_kwargs,
         )
     else:
         logger.debug(f"video script: \n{video_script}")
@@ -396,11 +407,15 @@ def generate_terms(task_id, params, video_script):
         # 开启素材按文案顺序匹配后，关键词本身也必须按脚本叙事顺序生成；
         # 否则后续即使顺序下载和顺序拼接，也只能复用一组全局主题词，
         # 无法改善“后面内容的画面提前出现”的问题。
+        term_kwargs = {}
+        if getattr(params, "video_source", "") == "aigei":
+            term_kwargs["keyword_language"] = "zh"
         video_terms = llm.generate_terms(
             video_subject=params.video_subject,
             video_script=utils.remove_pause_tags(video_script),
             amount=8 if params.match_materials_to_script else 5,
             match_script_order=params.match_materials_to_script,
+            **term_kwargs,
         )
     else:
         # Delimiter-only input must not reach paid reranking or material search.
@@ -1325,6 +1340,8 @@ def _run_cross_post(
     youtube_privacy_status: str,
     youtube_made_for_kids: bool = False,
     upload_account: dict | None = None,
+    scheduled_publish_at: str | None = None,
+    webhook_url: str | None = None,
 ) -> None:
     """后台执行跨平台发布，并只补充发布相关的任务字段。"""
     results = []
@@ -1380,6 +1397,18 @@ def _run_cross_post(
                 or video_subject
                 or "Check out this video! #shorts #viral"
             )
+            # TikTok / Instagram captions need hashtags appended explicitly because
+            # build_social_metadata_prompt forbids embedding hashtags inside caption.
+            non_youtube = [p for p in platforms if not str(p).startswith("youtube")]
+            raw_hashtags = metadata.get("hashtags") or []
+            if non_youtube and raw_hashtags:
+                formatted_tags = " ".join(
+                    f"#{str(tag).strip().lstrip('#')}"
+                    for tag in raw_hashtags
+                    if str(tag).strip()
+                )
+                if formatted_tags and formatted_tags not in post_title:
+                    post_title = f"{post_title}\n\n{formatted_tags}"
 
         for video_path in video_paths:
             pending_result_index = None
@@ -1407,6 +1436,8 @@ def _run_cross_post(
             upload_kwargs = {}
             if upload_account is not None:
                 upload_kwargs["account"] = upload_account
+            if scheduled_publish_at:
+                upload_kwargs["scheduled_date"] = scheduled_publish_at
             result = upload_post.cross_post_video(
                 video_path=video_path,
                 title=post_title,
@@ -1465,6 +1496,20 @@ def _run_cross_post(
                 RuntimeError("failed to persist final cross-post result"),
                 results,
             )
+        notifications.dispatch_task_webhook(
+            event=(
+                "cross_post.failed"
+                if cross_post_state == const.CROSS_POST_STATE_FAILED
+                else "cross_post.completed"
+            ),
+            task_id=task_id,
+            payload={
+                "cross_post_state": cross_post_state,
+                "cross_post_results": results,
+                "cross_post_error": cross_post_error,
+            },
+            webhook_url=webhook_url,
+        )
     except Exception as exc:
         # 发布失败只影响发布状态，不能反向覆盖已经完成的视频任务。
         # 异常原文写入任务状态，API 调用方无需访问服务端日志也能定位问题。
@@ -1555,6 +1600,8 @@ def _schedule_cross_post(
             youtube_privacy_status,
             youtube_made_for_kids,
             upload_post.upload_post_service.snapshot_account(),
+            getattr(params, "scheduled_publish_at", None),
+            getattr(params, "webhook_url", None),
         )
         _register_cross_post_future(task_id, future)
         future.add_done_callback(partial(_finalize_cross_post_future, task_id))
@@ -1575,6 +1622,41 @@ def _schedule_cross_post(
     return None
 
 
+def wait_for_cross_post(task_id: str, timeout: float | None = 3600.0) -> dict | None:
+    """Block until an in-flight cross-post for *task_id* completes, then return task state."""
+    with _cross_post_registry_lock:
+        future = _cross_post_futures.get(task_id)
+    if future is not None:
+        try:
+            future.result(timeout=timeout)
+        except Exception as exc:
+            logger.warning(f"waiting for cross-post failed: task_id={task_id}, error={exc}")
+    return sm.state.get_task(task_id)
+
+
+def _safe_save_checkpoint(task_id: str, stage: str, artifacts: dict) -> None:
+    try:
+        checkpoints.save_stage_checkpoint(task_id, stage, artifacts)
+    except Exception as exc:
+        logger.debug(f"skip checkpoint write for {task_id}/{stage}: {exc}")
+
+
+def _get_material_fallback_sources(primary_source: str) -> list[str]:
+    raw = config.app.get("material_fallback_sources", [])
+    if isinstance(raw, str):
+        items = [s.strip().lower() for s in raw.split(",") if s.strip()]
+    elif isinstance(raw, list):
+        items = [str(s).strip().lower() for s in raw if str(s).strip()]
+    else:
+        items = []
+    stock_sources = {"pexels", "pixabay", "coverr"}
+    return [
+        src
+        for src in dict.fromkeys(items)
+        if src in stock_sources and src != primary_source
+    ]
+
+
 def _run_pipeline(
     task_id,
     params: VideoParams,
@@ -1587,6 +1669,8 @@ def _run_pipeline(
     voxcpm_prompt_text: str = "",
     jalapeno_video_endpoint: volcengine_seedance.SeedanceEndpoint | None = None,
     codex_image_context: codex_image.CodexImageContext | None = None,
+    start_from: str | None = None,
+    resume_from_checkpoint: bool = False,
 ):
     logger.info(f"start task: {task_id}, stop_at: {stop_at}")
     sm.state.update_task(
@@ -1786,9 +1870,22 @@ def _run_pipeline(
             "in config.toml to a working ffmpeg executable",
         )
 
+    resumed = (
+        checkpoints.resolve_resume_artifacts(task_id, start_from=start_from)
+        if (resume_from_checkpoint or start_from)
+        else {}
+    )
+    if resumed:
+        logger.info(
+            f"resuming task {task_id} with cached stages: {', '.join(resumed.keys())}"
+        )
+
     # 1. Generate script
     generation_progress.stage("script")
-    video_script = generate_script(task_id, params)
+    if "script" in resumed:
+        video_script = resumed["script"]
+    else:
+        video_script = generate_script(task_id, params)
     # The LLM adapter uses a leading "Error: " as its failure sentinel. A
     # user-provided script may legitimately quote that text anywhere, including
     # at the beginning, so only interpret it for an LLM-generated script.
@@ -1805,6 +1902,7 @@ def _run_pipeline(
         )
         return _mark_task_failed(task_id, "script", error)
 
+    _safe_save_checkpoint(task_id, "script", {"script": video_script})
     sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=10)
 
     if stop_at == "script":
@@ -1817,13 +1915,17 @@ def _run_pipeline(
     # 2. Generate terms
     video_terms = ""
     if stop_at in {"terms", "materials", "video"} and params.video_source != "local":
-        video_terms = generate_terms(task_id, params, video_script)
+        if "terms" in resumed:
+            video_terms = resumed["terms"]
+        else:
+            video_terms = generate_terms(task_id, params, video_script)
         if not video_terms:
             return _mark_task_failed(
                 task_id,
                 "terms",
                 "failed to generate video search terms",
             )
+        _safe_save_checkpoint(task_id, "terms", {"terms": video_terms})
 
     save_script_data(task_id, video_script, video_terms, params)
 
@@ -1837,21 +1939,26 @@ def _run_pipeline(
 
     generation_progress.stage("audio")
     # 3. Generate audio
-    generate_audio_kwargs = {
-        "voice_preview": voice_preview,
-        "allow_server_file_input": allow_server_file_input,
-    }
-    if voxcpm_reference_audio is not None:
-        generate_audio_kwargs["voxcpm_reference_audio"] = voxcpm_reference_audio
-    if voxcpm_prompt_audio is not None:
-        generate_audio_kwargs["voxcpm_prompt_audio"] = voxcpm_prompt_audio
-        generate_audio_kwargs["voxcpm_prompt_text"] = voxcpm_prompt_text
-    audio_file, audio_duration, sub_maker = generate_audio(
-        task_id,
-        params,
-        video_script,
-        **generate_audio_kwargs,
-    )
+    if "audio_file" in resumed and "audio_duration" in resumed:
+        audio_file = resumed["audio_file"]
+        audio_duration = resumed["audio_duration"]
+        sub_maker = None
+    else:
+        generate_audio_kwargs = {
+            "voice_preview": voice_preview,
+            "allow_server_file_input": allow_server_file_input,
+        }
+        if voxcpm_reference_audio is not None:
+            generate_audio_kwargs["voxcpm_reference_audio"] = voxcpm_reference_audio
+        if voxcpm_prompt_audio is not None:
+            generate_audio_kwargs["voxcpm_prompt_audio"] = voxcpm_prompt_audio
+            generate_audio_kwargs["voxcpm_prompt_text"] = voxcpm_prompt_text
+        audio_file, audio_duration, sub_maker = generate_audio(
+            task_id,
+            params,
+            video_script,
+            **generate_audio_kwargs,
+        )
     if not audio_file:
         return _mark_task_failed(
             task_id,
@@ -1859,6 +1966,11 @@ def _run_pipeline(
             "failed to prepare narration audio",
         )
 
+    _safe_save_checkpoint(
+        task_id,
+        "audio",
+        {"audio_file": audio_file, "audio_duration": audio_duration},
+    )
     sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=30)
 
     if stop_at == "audio":
@@ -1892,9 +2004,13 @@ def _run_pipeline(
 
     generation_progress.stage("subtitle")
     # 4. Generate subtitle
-    subtitle_path = generate_subtitle(
-        task_id, params, video_script, sub_maker, audio_file
-    )
+    if "subtitle_path" in resumed:
+        subtitle_path = resumed["subtitle_path"]
+    else:
+        subtitle_path = generate_subtitle(
+            task_id, params, video_script, sub_maker, audio_file
+        )
+    _safe_save_checkpoint(task_id, "subtitle", {"subtitle_path": subtitle_path})
 
     if stop_at == "subtitle":
         if not subtitle_path:
@@ -1914,24 +2030,43 @@ def _run_pipeline(
     sm.state.update_task(task_id, state=const.TASK_STATE_PROCESSING, progress=40)
 
     generation_progress.stage("materials")
-    # 5. Get video materials
-    downloaded_videos = get_video_materials(
-        task_id,
-        params,
-        video_terms,
-        audio_duration,
-        loomloom_video_request=loomloom_video_request,
-        **({"codex_image_context": codex_image_context}
-           if codex_image_context is not None else {}),
-        **({"jalapeno_video_endpoint": jalapeno_video_endpoint}
-           if jalapeno_video_endpoint is not None else {}),
-    )
+    # 5. Get video materials (with optional stock fallback chain)
+    if "materials" in resumed:
+        downloaded_videos = resumed["materials"]
+    else:
+        downloaded_videos = get_video_materials(
+            task_id,
+            params,
+            video_terms,
+            audio_duration,
+            loomloom_video_request=loomloom_video_request,
+            **({"codex_image_context": codex_image_context}
+               if codex_image_context is not None else {}),
+            **({"jalapeno_video_endpoint": jalapeno_video_endpoint}
+               if jalapeno_video_endpoint is not None else {}),
+        )
+        if not downloaded_videos and params.video_source in {"pexels", "pixabay", "coverr"}:
+            for fallback_source in _get_material_fallback_sources(params.video_source):
+                logger.warning(
+                    f"material source '{params.video_source}' returned no clips, "
+                    f"trying fallback '{fallback_source}'"
+                )
+                fallback_params = params.model_copy(update={"video_source": fallback_source})
+                downloaded_videos = get_video_materials(
+                    task_id,
+                    fallback_params,
+                    video_terms,
+                    audio_duration,
+                )
+                if downloaded_videos:
+                    break
     if not downloaded_videos:
         return _mark_task_failed(
             task_id,
             "materials",
             "failed to prepare video materials",
         )
+    _safe_save_checkpoint(task_id, "materials", {"materials": downloaded_videos})
 
     if stop_at == "materials":
         sm.state.update_task(
@@ -2001,6 +2136,55 @@ def _run_pipeline(
         )
     cross_post_state = const.CROSS_POST_STATE_PENDING if should_cross_post else None
 
+    thumbnails: list[str] = []
+    if getattr(params, "generate_thumbnail", False):
+        for idx, vid_path in enumerate(final_video_paths, start=1):
+            if os.path.isfile(vid_path):
+                cover_path = path.join(utils.task_dir(task_id), f"cover-{idx}.jpg")
+                try:
+                    font_path = None
+                    if params.font_name:
+                        try:
+                            font_path = file_security.resolve_path_within_directory(
+                                utils.font_dir(), params.font_name
+                            )
+                        except ValueError:
+                            font_path = None
+                    ffmpeg_pipeline.extract_thumbnail_frame(
+                        vid_path,
+                        cover_path,
+                        timestamp_seconds=min(1.0, max(0.0, audio_duration * 0.2)),
+                        title_text=getattr(params, "hook_title_text", "") or params.video_subject or "",
+                        font_path=font_path,
+                    )
+                    thumbnails.append(cover_path)
+                except Exception as exc:
+                    logger.warning(f"failed to generate thumbnail for {vid_path}: {exc}")
+
+    seo_metadata_path = None
+    if getattr(params, "export_seo_metadata", False):
+        try:
+            seo_bundle = {
+                "subject": params.video_subject,
+                "language": params.video_language or "",
+                "platforms": {
+                    plat: llm.generate_social_metadata(
+                        video_subject=params.video_subject,
+                        video_script=video_script,
+                        language=params.video_language or "",
+                        platform=plat,
+                    )
+                    for plat in ("tiktok", "youtube_shorts", "instagram_reels")
+                },
+            }
+            seo_metadata_path = path.join(utils.task_dir(task_id), "metadata.json")
+            with open(seo_metadata_path, "w", encoding="utf-8") as fh:
+                json.dump(seo_bundle, fh, ensure_ascii=False, indent=2)
+        except Exception as exc:
+            logger.warning(f"failed to export SEO metadata for task {task_id}: {exc}")
+
+    _safe_save_checkpoint(task_id, "video", {"videos": final_video_paths})
+
     kwargs = {
         "videos": final_video_paths,
         "combined_videos": combined_video_paths,
@@ -2016,8 +2200,23 @@ def _run_pipeline(
         "cross_post_owner": _cross_post_process_owner if should_cross_post else None,
         "warnings": generation_warnings or None,
     }
+    if thumbnails:
+        kwargs["thumbnails"] = thumbnails
+    if seo_metadata_path:
+        kwargs["seo_metadata_path"] = seo_metadata_path
     sm.state.update_task(
         task_id, state=const.TASK_STATE_COMPLETE, progress=100, **kwargs
+    )
+    notifications.dispatch_task_webhook(
+        event="task.completed",
+        task_id=task_id,
+        payload={
+            "videos": final_video_paths,
+            "thumbnails": thumbnails,
+            "seo_metadata_path": seo_metadata_path,
+            "audio_duration": audio_duration,
+        },
+        webhook_url=getattr(params, "webhook_url", None),
     )
 
     if should_cross_post:
@@ -2057,6 +2256,8 @@ def start(
     voxcpm_prompt_text: str = "",
     jalapeno_video_endpoint: volcengine_seedance.SeedanceEndpoint | None = None,
     codex_image_context: codex_image.CodexImageContext | None = None,
+    start_from: str | None = None,
+    resume_from_checkpoint: bool = False,
 ):
     """
     执行任务流水线，并确保未预期异常也会转换成可查询的失败状态。
@@ -2066,7 +2267,12 @@ def start(
     """
     with generation_progress.task_scope(task_id):
         try:
-            return _run_pipeline(
+            extra_resume = {}
+            if start_from is not None:
+                extra_resume["start_from"] = start_from
+            if resume_from_checkpoint:
+                extra_resume["resume_from_checkpoint"] = True
+            result = _run_pipeline(
                 task_id,
                 params,
                 stop_at=stop_at,
@@ -2080,16 +2286,35 @@ def start(
                    if codex_image_context is not None else {}),
                 **({"jalapeno_video_endpoint": jalapeno_video_endpoint}
                    if jalapeno_video_endpoint is not None else {}),
+                **extra_resume,
             )
+            if isinstance(result, dict) and result.get("state") == const.TASK_STATE_FAILED:
+                notifications.dispatch_task_webhook(
+                    event="task.failed",
+                    task_id=task_id,
+                    payload={
+                        "failed_stage": result.get("failed_stage"),
+                        "error": result.get("error"),
+                    },
+                    webhook_url=getattr(params, "webhook_url", None),
+                )
+            return result
         except Exception as exc:
             logger.exception(
                 f"unexpected task pipeline failure, task_id: {task_id}, error: {exc}"
             )
-            return _mark_task_failed(
+            failure = _mark_task_failed(
                 task_id,
                 "pipeline",
                 f"{type(exc).__name__}: {exc}",
             )
+            notifications.dispatch_task_webhook(
+                event="task.failed",
+                task_id=task_id,
+                payload={"failed_stage": "pipeline", "error": str(exc)},
+                webhook_url=getattr(params, "webhook_url", None),
+            )
+            return failure
 
 
 if __name__ == "__main__":

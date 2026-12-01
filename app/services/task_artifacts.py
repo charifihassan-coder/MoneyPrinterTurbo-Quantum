@@ -64,6 +64,21 @@ def _write_json_atomic(target: Path, payload: Mapping[str, Any]) -> None:
             temp_path.unlink(missing_ok=True)
 
 
+def read_script_data(task_id: str) -> dict[str, Any] | None:
+    """Safely read a task's ``script.json`` manifest, returning None when absent or invalid."""
+    try:
+        with _script_lock(task_id):
+            target = _script_file(task_id)
+            if not target.is_file():
+                return None
+            with target.open("r", encoding="utf-8") as script_file:
+                payload = json.load(script_file)
+            return payload if isinstance(payload, dict) else None
+    except Exception as exc:
+        logger.warning(f"failed to read task script data for {task_id}: {exc}")
+        return None
+
+
 def write_script_data(task_id: str, payload: Mapping[str, Any]) -> None:
     """创建或完整替换任务的 ``script.json`` 清单。"""
     with _script_lock(task_id):

@@ -180,6 +180,7 @@ class UploadPostService:
         privacy_level: str = "PUBLIC_TO_EVERYONE",
         youtube_extra: Optional[dict] = None,
         on_background_start: Callable[[str], None] | None = None,
+        scheduled_date: Optional[str] = None,
     ) -> dict:
         if not self.is_configured():
             logger.warning("Upload-Post is not configured. Skipping cross-post.")
@@ -231,6 +232,9 @@ class UploadPostService:
 
                 for platform in platforms:
                     data.append(('platform[]', platform))
+
+                if scheduled_date and str(scheduled_date).strip():
+                    data.append(('scheduled_date', str(scheduled_date).strip()))
 
                 if has_youtube:
                     # multipart 表单使用小写布尔字符串，且不能依赖 LLM 元数据
@@ -400,12 +404,18 @@ def cross_post_video(
     youtube_extra: Optional[dict] = None,
     on_background_start: Callable[[str], None] | None = None,
     account: dict | None = None,
+    scheduled_date: Optional[str] = None,
 ) -> dict:
     service = UploadPostService(account) if account is not None else upload_post_service
+    kwargs: dict = {
+        "youtube_extra": youtube_extra,
+        "on_background_start": on_background_start,
+    }
+    if scheduled_date is not None:
+        kwargs["scheduled_date"] = scheduled_date
     return service.upload_video(
         video_path,
         title,
         platforms,
-        youtube_extra=youtube_extra,
-        on_background_start=on_background_start,
+        **kwargs,
     )

@@ -17,6 +17,7 @@ from app.controllers.manager.base_manager import TaskQueueFullError
 from app.controllers.manager.memory_manager import InMemoryTaskManager
 from app.controllers.manager.redis_manager import RedisTaskManager
 from app.controllers.v1.base import new_router
+from app.models import const
 from app.models.exception import HttpException
 from app.models.schema import (
     AudioRequest,
@@ -29,8 +30,9 @@ from app.models.schema import (
     TaskQueryResponse,
     TaskResponse,
     TaskVideoRequest,
+    VideoMaterialRetrieveResponse,
     VideoMaterialUploadResponse,
-    VideoMaterialRetrieveResponse
+    VideoParams,
 )
 from app.services import bgm as bgm_service
 from app.services import material_upload as material_upload_service
@@ -392,6 +394,128 @@ def delete_video(request: Request, task_id: str = Path(..., description="Task ID
     raise HttpException(
         task_id=task_id, status_code=404, message=f"{request_id}: task not found"
     )
+
+
+@router.post(
+    "/tasks/{task_id}/retry",
+    response_model=TaskResponse,
+    summary="Retry or resume a failed video task from its last checkpoint",
+)
+def retry_task(
+    request: Request,
+    task_id: str = Path(..., description="Task ID"),
+    start_from: str | None = Query(default=None, description="Optional stage to restart from"),
+):
+    request_id = base.get_task_id(request)
+    task = sm.state.get_task(task_id)
+    if not task:
+        raise HttpException(
+            task_id=task_id, status_code=404, message=f"{request_id}: task not found"
+        )
+    if tm.is_task_busy(task):
+        raise HttpException(
+            task_id=task_id,
+            status_code=409,
+            message=f"{request_id}: task is still running",
+        )
+
+    from app.services import checkpoints, task_artifacts
+
+    script_data = task_artifacts.read_script_data(task_id) or {}
+    saved_params = script_data.get("params")
+    if not isinstance(saved_params, dict):
+        raise HttpException(
+            task_id=task_id,
+            status_code=400,
+            message=f"{request_id}: task parameters unavailable for retry",
+        )
+
+    if start_from:
+        try:
+            checkpoints.stage_index(start_from)
+        except ValueError as exc:
+            raise HttpException(
+                task_id=task_id, status_code=400, message=f"{request_id}: {exc}"
+            ) from exc
+
+    params = VideoParams(**saved_params)
+    resume_stage = start_from or (
+        task.get("failed_stage")
+        if task.get("failed_stage") in checkpoints.PIPELINE_STAGES
+        else None
+    )
+    task_manager.add_task(
+        tm.start,
+        task_id=task_id,
+        params=params,
+        start_from=resume_stage,
+        resume_from_checkpoint=True,
+    )
+    return utils.get_response(200, {"task_id": task_id})
+
+
+@router.post(
+    "/tasks/{task_id}/cross-post",
+    summary="Trigger Upload-Post cross-posting for a completed task",
+)
+def trigger_task_cross_post(
+    request: Request,
+    task_id: str = Path(..., description="Task ID"),
+):
+    request_id = base.get_task_id(request)
+    task = sm.state.get_task(task_id)
+    if not task:
+        raise HttpException(
+            task_id=task_id, status_code=404, message=f"{request_id}: task not found"
+        )
+    videos = task.get("videos") or []
+    if task.get("state") != const.TASK_STATE_COMPLETE or not videos:
+        raise HttpException(
+            task_id=task_id,
+            status_code=400,
+            message=f"{request_id}: task has no completed videos to publish",
+        )
+
+    from app.services import task_artifacts, upload_post
+
+    if not upload_post.upload_post_service.is_configured():
+        raise HttpException(
+            task_id=task_id,
+            status_code=400,
+            message=f"{request_id}: Upload-Post is not configured",
+        )
+    platforms = list(upload_post.upload_post_service.platforms)
+    if not platforms:
+        raise HttpException(
+            task_id=task_id,
+            status_code=400,
+            message=f"{request_id}: no Upload-Post platforms configured",
+        )
+
+    script_data = task_artifacts.read_script_data(task_id) or {}
+    saved_params = script_data.get("params") or {"video_subject": task.get("video_subject", "")}
+    params = VideoParams(**saved_params)
+    sm.state.patch_task(
+        task_id,
+        cross_post_state=const.CROSS_POST_STATE_PENDING,
+        cross_post_error=None,
+    )
+    scheduling_error = tm._schedule_cross_post(
+        task_id=task_id,
+        video_paths=list(videos),
+        params=params,
+        video_script=str(task.get("script") or script_data.get("script") or ""),
+        platforms=platforms,
+        youtube_privacy_status=upload_post.upload_post_service.youtube_privacy_status,
+        youtube_made_for_kids=upload_post.upload_post_service.youtube_made_for_kids,
+    )
+    if scheduling_error:
+        raise HttpException(
+            task_id=task_id,
+            status_code=503,
+            message=f"{request_id}: {scheduling_error}",
+        )
+    return utils.get_response(200, {"task_id": task_id, "cross_post_state": const.CROSS_POST_STATE_PENDING})
 
 
 @router.get(

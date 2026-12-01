@@ -21,6 +21,28 @@
   observer.observe(document, { childList: true, subtree: true });
   update();
 
+  const lang = (navigator.language || "en").toLowerCase();
+  const copy = lang.startsWith("fr")
+    ? {
+        loading: "Chargement de l'espace vidéo…",
+        sub: "Initialisation du moteur local…",
+        slow: "Le démarrage prend plus de temps que prévu. Vous pouvez patienter ou recharger.",
+        reload: "Recharger",
+      }
+    : lang.startsWith("zh")
+      ? {
+          loading: "正在加载工作台…",
+          sub: "Loading your workspace…",
+          slow: "工作台加载时间较长，可以继续等待或重试。",
+          reload: "重新加载 / Reload",
+        }
+      : {
+          loading: "Loading your workspace…",
+          sub: "Starting local video engine…",
+          slow: "Loading is taking longer than expected. You can wait or reload.",
+          reload: "Reload",
+        };
+
   function update() {
     if (!document.body) {
       return;
@@ -31,9 +53,9 @@
       const content = template.content.querySelector("main");
       content.querySelector("img").src = icon;
       status = content.querySelector("#status");
-      status.textContent = "正在加载工作台…";
+      status.textContent = copy.loading;
       englishStatus = content.querySelector("#status-en");
-      englishStatus.textContent = "Loading your workspace…";
+      englishStatus.textContent = copy.sub;
 
       cover = document.createElement("div");
       const shadow = cover.attachShadow({ mode: "open" });
@@ -53,11 +75,11 @@
     if (!status) {
       return;
     }
-    status.textContent = "工作台加载时间较长，可以继续等待或重试。";
-    englishStatus.textContent = "Loading is taking longer than expected. You can wait or reload.";
+    status.textContent = copy.slow;
+    englishStatus.textContent = copy.sub;
     const retry = document.createElement("button");
     retry.type = "button";
-    retry.textContent = "重新加载 / Reload";
+    retry.textContent = copy.reload;
     retry.addEventListener("click", () => location.reload());
     status.parentElement.after(retry);
   }

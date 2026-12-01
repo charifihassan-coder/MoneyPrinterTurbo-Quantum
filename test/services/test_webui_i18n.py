@@ -13,7 +13,8 @@ WEBUI_MAIN = ROOT_DIR / "webui" / "Main.py"
 I18N_DIR = ROOT_DIR / "webui" / "i18n"
 LLM_PROVIDER_TIPS_PREFIX = "llm_provider_tips."
 TTS_PROVIDER_TIPS_PREFIX = "tts_provider_tips."
-SECONDARY_LOCALES = ("az", "ca", "de", "es", "fr", "id", "it", "ko", "pt", "ru", "tr", "vi")
+# French ("fr") is promoted to a first-class full-parity locale alongside "en" and "zh".
+SECONDARY_LOCALES = ("az", "ca", "de", "es", "id", "it", "ko", "pt", "ru", "tr", "vi")
 PROVIDER_TIPS_PREFIXES = (
     LLM_PROVIDER_TIPS_PREFIX,
     TTS_PROVIDER_TIPS_PREFIX,
@@ -540,6 +541,25 @@ class TestWebuiI18n(unittest.TestCase):
             item["name"] for item in voices if item["name"].startswith("id-ID-")
         }
         self.assertGreaterEqual(len(indonesian_voices), 2)
+
+    def test_french_locale_has_full_parity_with_english(self):
+        """French is maintained at 100% key, placeholder, and URL parity with English."""
+        en_translations = _load_translation("en")
+        fr_translations = _load_translation("fr")
+
+        self.assertEqual(sorted(set(en_translations) - set(fr_translations)), [])
+        self.assertEqual(sorted(set(fr_translations) - set(en_translations)), [])
+
+        for key, en_value in en_translations.items():
+            with self.subTest(key=key):
+                self.assertEqual(
+                    _format_placeholders(fr_translations[key]),
+                    _format_placeholders(en_value),
+                )
+                self.assertEqual(
+                    _markdown_urls(fr_translations[key]),
+                    _markdown_urls(en_value),
+                )
 
     def test_locale_files_do_not_redefine_a_translation_key(self):
         """

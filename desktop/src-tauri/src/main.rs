@@ -140,8 +140,10 @@ fn open_system_browser(url: &Url) {
     if matches!(url.scheme(), "http" | "https") {
         let url = url.to_string();
         thread::spawn(move || {
-            #[cfg(unix)]
-            let _ = Command::new("/usr/bin/open").arg(url).status();
+            #[cfg(target_os = "macos")]
+            let _ = Command::new("/usr/bin/open").arg(&url).status();
+            #[cfg(all(unix, not(target_os = "macos")))]
+            let _ = Command::new("xdg-open").arg(&url).status();
             #[cfg(windows)]
             windows::open_system_browser(&url);
         });
@@ -149,12 +151,30 @@ fn open_system_browser(url: &Url) {
 }
 
 fn show_startup_error(window: &WebviewWindow, log_path: &Path, error: &str) {
-    let message = format!("启动失败。{error}。日志位于 {}", log_path.display());
-    if let Ok(message) = serde_json::to_string(&message) {
+    let locale = std::env::var("LC_ALL")
+        .or_else(|_| std::env::var("LANG"))
+        .unwrap_or_default()
+        .to_lowercase();
+    let primary = if locale.starts_with("fr") {
+        format!("Échec du démarrage. {error}. Journal : {}", log_path.display())
+    } else if locale.starts_with("zh") {
+        format!("启动失败。{error}。日志位于 {}", log_path.display())
+    } else {
+        format!("Startup failed. {error}. Log: {}", log_path.display())
+    };
+    let secondary = if locale.starts_with("fr") {
+        "Consultez le fichier journal pour plus de détails."
+    } else {
+        "Startup failed. See the log for details."
+    };
+    if let (Ok(primary_js), Ok(secondary_js)) = (
+        serde_json::to_string(&primary),
+        serde_json::to_string(&secondary),
+    ) {
         let _ = window.eval(format!(
             "document.querySelector('main').setAttribute('data-startup-error', '');
-             document.getElementById('status').textContent = {message};
-             document.getElementById('status-en').textContent = 'Startup failed. See the log for details.';"
+             document.getElementById('status').textContent = {primary_js};
+             document.getElementById('status-en').textContent = {secondary_js};"
         ));
     }
 }

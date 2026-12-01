@@ -99,10 +99,28 @@ pub fn confirm_exit(window: &tauri::Window) -> bool {
     let Ok(owner) = window.hwnd() else {
         return false;
     };
-    let title: Vec<u16> = "退出 MoneyPrinterTurbo\0".encode_utf16().collect();
-    let message: Vec<u16> = "确定要退出吗？退出会中断正在生成的视频。\0"
-        .encode_utf16()
-        .collect();
+    let locale = std::env::var("LC_ALL")
+        .or_else(|_| std::env::var("LANG"))
+        .unwrap_or_default()
+        .to_lowercase();
+    let (title_text, body_text) = if locale.starts_with("fr") {
+        (
+            "Quitter MoneyPrinterTurbo\0",
+            "Voulez-vous vraiment quitter ? Toute génération vidéo en cours sera interrompue.\0",
+        )
+    } else if locale.starts_with("zh") {
+        (
+            "退出 MoneyPrinterTurbo\0",
+            "确定要退出吗？退出会中断正在生成的视频。\0",
+        )
+    } else {
+        (
+            "Quit MoneyPrinterTurbo\0",
+            "Are you sure you want to quit? Any in-progress video generation will be interrupted.\0",
+        )
+    };
+    let title: Vec<u16> = title_text.encode_utf16().collect();
+    let message: Vec<u16> = body_text.encode_utf16().collect();
     // 取消是默认选项，避免在关闭窗口后误按回车退出。
     let choice = unsafe {
         MessageBoxW(

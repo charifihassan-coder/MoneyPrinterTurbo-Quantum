@@ -34,7 +34,14 @@ def test_motion_widget_persists_and_restores_old_and_new_tasks(tmp_path):
         widget = _select(app, "image_motion_select")
         assert widget.label == "图片动态效果"
         assert widget.value == "zoom"
-        assert widget.options == ["静止", "缓慢放大"]
+        assert widget.options == [
+            "静止",
+            "缓慢放大",
+            "缓慢缩小",
+            "向左平移",
+            "向右平移",
+            "Ken Burns（自动）",
+        ]
         widget.select("static").run()
         assert not app.exception
         assert config.ui["image_motion"] == "static"

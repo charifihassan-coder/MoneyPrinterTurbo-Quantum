@@ -78,6 +78,7 @@ from app.utils.logging_utils import (
 )
 from app.utils import utils
 from app.utils.request_logging import trace_http_call
+from webui import bgm_catalog, pro_ui
 
 st.set_page_config(
     page_title="MoneyPrinterTurbo",
@@ -1312,8 +1313,8 @@ def _render_task_table(filtered_tasks, key_prefix):
         st.info(tr("No Tasks Match Filter"))
         return
 
-    visible_tasks = filtered_tasks[:12]
-    list_height = min(390, max(96, len(visible_tasks) * 58))
+    visible_tasks = filtered_tasks[:50]
+    list_height = min(460, max(96, len(visible_tasks) * 58))
     with st.container(height=list_height, border=False):
         for task in visible_tasks:
             task_id = task["task_id"]
@@ -1409,6 +1410,25 @@ def _render_task_manager_panel(tasks=None):
     if not tasks:
         st.info(tr("No Tasks Yet"))
         return
+
+    ui_language = st.session_state.get("ui_language", "en")
+    task_search_query = (
+        st.text_input(
+            pro_ui.t(ui_language, "task_search"),
+            placeholder=pro_ui.t(ui_language, "task_search"),
+            key="task_manager_search_query",
+            label_visibility="collapsed",
+        )
+        .strip()
+        .lower()
+    )
+    if task_search_query:
+        tasks = [
+            task
+            for task in tasks
+            if task_search_query in str(task.get("subject", "")).lower()
+            or task_search_query in str(task.get("task_id", "")).lower()
+        ]
 
     # Streamlit 1.59 支持有状态 Tabs 的惰性渲染。切换时只重新构建当前列表，
     # 避免定时 Fragment 每两秒重复创建四套任务行和操作按钮。
@@ -1971,7 +1991,10 @@ def open_task_folder(task_id):
             return
 
         if os.path.isdir(path):
-            webbrowser.open(f"file://{path}")
+            if is_desktop:
+                desktop_storage.open_directory(Path(path))
+            elif not _is_headless_server():
+                webbrowser.open(f"file://{path}")
     except Exception as e:
         logger.exception(f"failed to open task folder: task_id={task_id}, error={e}")
 
@@ -2349,7 +2372,11 @@ def get_llm_provider_tips(provider_id, **kwargs):
     # 统一使用英文，避免在 locale 中复制英文后长期不同步。后续某个语种完成
     # 全量翻译后，再将它加入这里的独立维护范围。
     ui_language = st.session_state.get("ui_language", "en")
-    tips_language = ui_language if ui_language in {"zh", "en"} else "en"
+    tips_language = (
+        ui_language
+        if locales.get(ui_language, {}).get("Translation", {}).get(provider.tips_key)
+        else "en"
+    )
     tips = (
         locales.get(tips_language, {}).get("Translation", {}).get(provider.tips_key, "")
     )
@@ -2357,7 +2384,7 @@ def get_llm_provider_tips(provider_id, **kwargs):
         return tips
 
     service_endpoint = provider.preferred_service_endpoint(
-        prefer_international=tips_language == "en"
+        prefer_international=tips_language != "zh"
     )
     api_key_url = (
         service_endpoint.api_key_url
@@ -2440,15 +2467,12 @@ def get_llm_provider_label(provider):
 
 
 def get_tts_provider_tips(provider_id):
-    # TTS 配置说明与 LLM Provider 采用相同维护策略：只维护中英文，
-    # 其它界面语言统一回退英文，避免复制后长期不同步。
     ui_language = st.session_state.get("ui_language", "en")
-    tips_language = ui_language if ui_language in {"zh", "en"} else "en"
-    return (
-        locales.get(tips_language, {})
-        .get("Translation", {})
-        .get(f"tts_provider_tips.{provider_id}", "")
-    )
+    tip_key = f"tts_provider_tips.{provider_id}"
+    localized = locales.get(ui_language, {}).get("Translation", {}).get(tip_key, "")
+    if localized:
+        return localized
+    return locales.get("en", {}).get("Translation", {}).get(tip_key, "")
 
 
 def localized_widget_key(name, *parts):
@@ -2994,7 +3018,11 @@ def _render_cache_management_settings(panel):
             use_container_width=True,
             icon=":material/folder_open:",
         ):
-            webbrowser.open(Path(cache_manager.video_cache_dir()).as_uri())
+            cache_path = Path(cache_manager.video_cache_dir())
+            if is_desktop:
+                desktop_storage.open_directory(cache_path)
+            elif not _is_headless_server():
+                webbrowser.open(cache_path.as_uri())
 
         cleanup_disabled = not confirmed or cleanup_preview.file_count == 0
         if cleanup_col.button(
@@ -4965,6 +4993,11 @@ def _render_settings_dialog():
                 # 需要 Account ID；以后新增类似字段时无需再在 Main.py 增加判断。
                 for field in llm_provider_spec.extra_fields:
                     field_config_key = llm_provider_spec.config_key(field.config_suffix)
+                    is_locked_cli_field = (
+                        field_config_key == "claude_code_cli_path"
+                        and os.getenv("MPT_ALLOW_CUSTOM_CLAUDE_CLI", "").strip().lower()
+                        not in {"1", "true", "yes", "on"}
+                    )
                     field_value = llm_form_panel.text_input(
                         tr(field.label_key),
                         value=(
@@ -4973,6 +5006,15 @@ def _render_settings_dialog():
                         ),
                         type="password" if field.secret else "default",
                         key=f"{llm_provider}_{field.config_suffix}_input",
+                        disabled=is_locked_cli_field,
+                        help=(
+                            pro_ui.t(
+                                st.session_state.get("ui_language", "en"),
+                                "claude_cli_locked_help",
+                            )
+                            if is_locked_cli_field
+                            else None
+                        ),
                         on_change=_save_settings_change,
                         args=(
                             "app",
@@ -4983,14 +5025,15 @@ def _render_settings_dialog():
                             ),
                         ),
                     )
-                    _set_runtime_config(
-                        "app",
-                        field_config_key,
-                        normalize_provider_override(
-                            field_value,
-                            field.default_value,
-                        ),
-                    )
+                    if not is_locked_cli_field:
+                        _set_runtime_config(
+                            "app",
+                            field_config_key,
+                            normalize_provider_override(
+                                field_value,
+                                field.default_value,
+                            ),
+                        )
 
                 if llm_provider == "openai_codex" and middle_config_panel.open:
                     from webui.codex_login import render_codex_login
@@ -6351,6 +6394,11 @@ def _render_video_settings(panel, params):
             video_transition_modes = [
                 (tr("None"), VideoTransitionMode.none.value),
                 (tr("Shuffle"), VideoTransitionMode.shuffle.value),
+                ("Cross Dissolve (xfade)", VideoTransitionMode.cross_dissolve.value),
+                ("Smooth Left (xfade)", VideoTransitionMode.smooth_left.value),
+                ("Smooth Right (xfade)", VideoTransitionMode.smooth_right.value),
+                ("Wipe Left (xfade)", VideoTransitionMode.wipe_left.value),
+                ("Flash White (xfade)", VideoTransitionMode.flash_white.value),
                 (tr("FadeIn"), VideoTransitionMode.fade_in.value),
                 (tr("FadeOut"), VideoTransitionMode.fade_out.value),
                 (tr("SlideIn"), VideoTransitionMode.slide_in.value),
@@ -6381,6 +6429,8 @@ def _render_video_settings(panel, params):
             video_aspect_ratios = [
                 (tr("Portrait"), VideoAspect.portrait.value),
                 (tr("Landscape"), VideoAspect.landscape.value),
+                ("Square 1:1 (1080×1080)", VideoAspect.square.value),
+                ("Instagram 4:5 (1080×1350)", VideoAspect.instagram_portrait.value),
             ]
             if loomloom_video_capability is not None:
                 ratio_labels = {value: label for label, value in video_aspect_ratios}
@@ -6418,6 +6468,7 @@ def _render_video_settings(panel, params):
             video_fit_modes = [
                 (tr("Fill and Crop"), VideoFitMode.cover.value),
                 (tr("Fit with Black Bars"), VideoFitMode.contain.value),
+                ("Blur Pad (Blurred Background)", VideoFitMode.blur_pad.value),
             ]
             selected_fit_mode = stable_selectbox(
                 tr("Video Fit Mode"),
@@ -6441,9 +6492,14 @@ def _render_video_settings(panel, params):
             if params.video_source in {
                 "local", "openai_image", "codex_image", "useapi_image"
             }:
+                ui_lang = st.session_state.get("ui_language", "en")
                 image_motion_labels = {
                     ImageMotion.static.value: tr("Static Image"),
                     ImageMotion.zoom.value: tr("Slow Zoom"),
+                    ImageMotion.zoom_out.value: pro_ui.t(ui_lang, "image_motion_zoom_out"),
+                    ImageMotion.pan_left.value: pro_ui.t(ui_lang, "image_motion_pan_left"),
+                    ImageMotion.pan_right.value: pro_ui.t(ui_lang, "image_motion_pan_right"),
+                    ImageMotion.ken_burns.value: pro_ui.t(ui_lang, "image_motion_ken_burns"),
                 }
                 params.image_motion = ImageMotion(
                     stable_selectbox(
@@ -6538,12 +6594,15 @@ def _render_video_settings(panel, params):
 
             video_codec_options = [
                 (tr("Default Video Encoder"), DEFAULT_VIDEO_CODEC_OPTION),
+                ("Auto Hardware (VideoToolbox / NVENC)", "auto"),
                 ("libx264 (CPU)", "libx264"),
+                ("libx265 / HEVC (CPU)", "libx265"),
                 ("NVIDIA NVENC (h264_nvenc)", "h264_nvenc"),
                 ("AMD AMF (h264_amf)", "h264_amf"),
                 ("Intel QSV (h264_qsv)", "h264_qsv"),
                 ("Windows MediaFoundation (h264_mf)", "h264_mf"),
                 ("macOS VideoToolbox (h264_videotoolbox)", "h264_videotoolbox"),
+                ("macOS HEVC VideoToolbox (hevc_videotoolbox)", "hevc_videotoolbox"),
             ]
             saved_video_codec = config.app.get(
                 "video_codec", DEFAULT_VIDEO_CODEC_OPTION
@@ -8140,6 +8199,7 @@ def _render_background_music_settings(params, elevenlabs_api_key_rendered=False)
                 # 历史任务或其它版本导出的设置可能引用当前安装中不存在的歌曲。
                 # 明确提示后由 stable_selectbox 回退第一首，避免静默换歌。
                 st.warning(tr("Selected Background Music Unavailable"))
+            ui_lang_bgm = st.session_state.get("ui_language", "en")
             selected_song = stable_selectbox(
                 tr("Preset Song"),
                 options=available_songs,
@@ -8149,6 +8209,9 @@ def _render_background_music_settings(params, elevenlabs_api_key_rendered=False)
                     else available_songs[0]
                 ),
                 key="preset_song_select",
+                format_func=lambda song_name: bgm_catalog.format_bgm_display_name(
+                    song_name, ui_lang_bgm
+                ),
             )
             _set_runtime_config("ui", "preset_song", selected_song)
             # 用户选择歌曲后立即提供在线试听。播放器读取的是刚刚通过服务层
@@ -8410,6 +8473,27 @@ def _render_audio_settings(panel, params):
                         # V1版本的声音名称中不包含"v2"
                         if "V2" not in v:
                             filtered_voices.append(v)
+
+                script_lang_prefix = (params.video_language or "").strip().lower()
+                if script_lang_prefix and filtered_voices:
+                    filter_by_script_lang = st.checkbox(
+                        pro_ui.t(
+                            st.session_state.get("ui_language", "en"),
+                            "voice_filter_by_lang",
+                        ),
+                        value=False,
+                        key=f"voice_filter_lang_{selected_tts_server}",
+                    )
+                    if filter_by_script_lang:
+                        base_prefix = script_lang_prefix.split("-", 1)[0]
+                        lang_matches = [
+                            v
+                            for v in filtered_voices
+                            if v.lower().startswith(script_lang_prefix)
+                            or v.lower().startswith(f"{base_prefix}-")
+                        ]
+                        if lang_matches:
+                            filtered_voices = lang_matches
 
             def _friendly(v):
                 if voice.is_no_voice(v):
@@ -8985,10 +9069,16 @@ def _render_subtitle_settings(panel, params):
             )
             _set_runtime_config("ui", "subtitle_enabled", params.subtitle_enabled)
             subtitle_settings_disabled = not params.subtitle_enabled
+            ui_lang_sub = st.session_state.get("ui_language", "en")
             font_names = get_all_fonts()
-            saved_font_name = config.ui.get(
-                "font_name", DEFAULT_SUBTITLE_SETTINGS["font_name"]
-            )
+            default_font_for_locale = DEFAULT_SUBTITLE_SETTINGS["font_name"]
+            if (
+                ui_lang_sub.lower().split("-", 1)[0]
+                in {"fr", "en", "es", "de", "pt", "it", "ca", "tr", "vi", "id", "az"}
+                and "BeVietnamPro-Bold.ttf" in font_names
+            ):
+                default_font_for_locale = "BeVietnamPro-Bold.ttf"
+            saved_font_name = config.ui.get("font_name") or default_font_for_locale
             saved_font_name_index = 0
             if saved_font_name in font_names:
                 saved_font_name_index = font_names.index(saved_font_name)
@@ -9006,6 +9096,9 @@ def _render_subtitle_settings(panel, params):
                 (tr("Center"), "center"),
                 (tr("Bottom"), "bottom"),
                 (tr("2/3 from Bottom"), "two_thirds_bottom"),
+                (pro_ui.t(ui_lang_sub, "pos_tiktok_safe"), "tiktok_safe"),
+                (pro_ui.t(ui_lang_sub, "pos_reels_safe"), "reels_safe"),
+                (pro_ui.t(ui_lang_sub, "pos_shorts_safe"), "shorts_safe"),
                 (tr("Custom"), "custom"),
             ]
             saved_subtitle_position = config.ui.get(
@@ -9029,10 +9122,11 @@ def _render_subtitle_settings(panel, params):
             params.subtitle_position = selected_subtitle_position
             _set_runtime_config("ui", "subtitle_position", params.subtitle_position)
 
-            # Subtitle Display Mode (Sentence vs Single Word)
+            # Subtitle Display Mode (Sentence vs Single Word vs Karaoke)
             subtitle_display_modes = [
                 (tr("Sentence by Sentence"), "sentence"),
                 (tr("Single Word (Word by Word)"), "word_by_word"),
+                (pro_ui.t(ui_lang_sub, "display_karaoke"), "karaoke"),
             ]
             saved_display_mode = config.ui.get(
                 "subtitle_display_mode",
@@ -9271,6 +9365,8 @@ def _render_subtitle_settings(panel, params):
                 )
             ):
                 st.warning(tr("Subtitle Font Does Not Support Text"))
+
+            pro_ui.render_live_subtitle_preview_panel(ui_lang_sub, params)
 
             if st.button(
                 tr("Restore Default Subtitle Settings"),
@@ -9815,6 +9911,8 @@ def _render_generation_controls(
 
 def _render_application():
     """按固定顺序渲染顶部栏、弹窗、生成表单和任务结果。"""
+    pro_ui.render_webui_auth_gate(st.session_state.get("ui_language", "en"))
+
     _render_top_bar()
 
     if st.session_state.get("settings_dialog_open", False):
@@ -9830,6 +9928,9 @@ def _render_application():
     restore_succeeded = st.session_state.pop("task_restore_succeeded", False)
     if restore_applied or restore_succeeded:
         st.success(tr("Task Configuration Loaded"))
+
+    ui_language = st.session_state.get("ui_language", "en")
+    pro_ui.render_preset_bar(ui_language, _set_runtime_config)
 
     with st.container(key="main_settings_grid"):
         panel = st.columns(4)
@@ -9850,6 +9951,9 @@ def _render_application():
     )
 
     _render_subtitle_settings(right_panel, params)
+
+    pro_ui.render_pro_studio_controls(ui_language, params, _set_runtime_config)
+    pro_ui.render_preflight_summary_bar(ui_language, params)
 
     generation_submitted = _render_generation_controls(
         params,

@@ -5,7 +5,6 @@ import io
 import math
 import os
 import random
-import gc
 import subprocess
 import sys
 import tempfile
@@ -28,7 +27,7 @@ from moviepy import (
     afx,
 )
 from moviepy.video.tools.subtitles import SubtitlesClip
-from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from app.config import config
 from app.models import const
@@ -41,7 +40,7 @@ from app.models.schema import (
     VideoParams,
     VideoTransitionMode,
 )
-from app.services import bgm as bgm_service
+from app.services import ass_subtitles, bgm as bgm_service, ffmpeg_pipeline
 from app.services.utils import subtitle_shaping, video_effects
 from app.utils import file_security, logging_utils, utils
 from app.utils.subtitle_reader import moviepy_subtitles
@@ -110,14 +109,18 @@ _SUBTITLE_SPRING_DURATION_SECONDS = 0.18
 _MIN_SUBTITLE_SPRING_SCALE = 0.05
 _MAX_SUBTITLE_SPRING_SCALE = 1.35
 _SUPPORTED_VIDEO_CODECS = (
+    "auto",
     "libx264",
+    "libx265",
     "h264_nvenc",
     "h264_amf",
     "h264_qsv",
     "h264_mf",
     "h264_videotoolbox",
+    "hevc_videotoolbox",
 )
 _runtime_disabled_video_codecs = set()
+_runtime_codec_lock = threading.Lock()
 # MoviePy pipes sRGB frames, and ffmpeg's default RGB→YUV matrix is BT.601 with no color tags,
 # while players and YouTube decode untagged HD as BT.709 and shift the colors. Convert with the
 # BT.709 matrix and tag the stream; setparams writes the tags the -color_* flags alone do not.
@@ -361,18 +364,40 @@ def _ffmpeg_encoder_exists(ffmpeg_binary: str, codec: str) -> bool:
     return codec in result.stdout
 
 
+def _auto_detect_hardware_codec(ffmpeg_binary: str) -> str:
+    """Select the best available hardware H.264 encoder for the host platform."""
+    candidates = (
+        ("h264_videotoolbox",)
+        if sys.platform == "darwin"
+        else ("h264_nvenc", "h264_qsv", "h264_amf", "h264_mf")
+    )
+    with _runtime_codec_lock:
+        disabled = set(_runtime_disabled_video_codecs)
+    for candidate in candidates:
+        if candidate in disabled:
+            continue
+        if _ffmpeg_encoder_exists(ffmpeg_binary, candidate):
+            return candidate
+    return _DEFAULT_VIDEO_CODEC
+
+
 def _get_effective_video_codec(preferred_codec: str | None = None) -> str:
     """
     返回本次实际使用的视频编码器。
 
-    用户选择硬件编码器时，先做 FFmpeg encoder 列表检测；如果本进程里已经
-    实际编码失败过，也直接回退，避免一个任务里每个片段都重复失败。
+    支持 ``auto`` 自动选择平台硬件编码器（macOS Apple Silicon 优先
+    ``h264_videotoolbox``，其余平台按 NVENC/QSV/AMF/MF 探测），失败自动
+    回退 ``libx264``。
     """
     selected_codec = preferred_codec or _get_configured_video_codec()
+    if selected_codec == "auto":
+        return _auto_detect_hardware_codec(utils.get_ffmpeg_binary())
     if selected_codec == _DEFAULT_VIDEO_CODEC:
         return _DEFAULT_VIDEO_CODEC
 
-    if selected_codec in _runtime_disabled_video_codecs:
+    with _runtime_codec_lock:
+        is_disabled = selected_codec in _runtime_disabled_video_codecs
+    if is_disabled:
         logger.warning(
             f"video codec {selected_codec} was disabled after a runtime failure, "
             f"fallback to {_DEFAULT_VIDEO_CODEC}"
@@ -393,7 +418,8 @@ def _get_effective_video_codec(preferred_codec: str | None = None) -> str:
 def _disable_runtime_video_codec(codec: str, reason: str):
     if codec == _DEFAULT_VIDEO_CODEC:
         return
-    _runtime_disabled_video_codecs.add(codec)
+    with _runtime_codec_lock:
+        _runtime_disabled_video_codecs.add(codec)
     logger.warning(
         f"video codec {codec} failed, fallback to {_DEFAULT_VIDEO_CODEC}. "
         f"reason: {reason}"
@@ -418,6 +444,16 @@ def _get_temp_audio_dir(output_dir: str) -> str:
     return output_dir
 
 
+def _build_moviepy_ffmpeg_params(codec: str, base_params: list[str] | None) -> list[str]:
+    merged = list(base_params if base_params is not None else _BT709_FFMPEG_PARAMS)
+    quality = ffmpeg_pipeline.get_codec_quality_params(codec, faststart=True)
+    for idx in range(0, len(quality), 2):
+        flag = quality[idx]
+        if flag not in merged:
+            merged.extend(quality[idx : idx + 2])
+    return merged
+
+
 def _fallback_write_videofile(clip, output_file: str, failed_codec: str, reason: str, **kwargs):
     """
     硬件编码失败后用 libx264 重试，只有重试成功才禁用该硬件编码器。
@@ -426,7 +462,11 @@ def _fallback_write_videofile(clip, output_file: str, failed_codec: str, reason:
     文件被占用、目录权限、杀软拦截等通用 IO 问题。只有 libx264 能成功写出时，
     才能判断原始失败大概率来自硬件编码器本身，避免误伤后续任务。
     """
-    clip.write_videofile(output_file, codec=_DEFAULT_VIDEO_CODEC, **kwargs)
+    fallback_kwargs = dict(kwargs)
+    fallback_kwargs["ffmpeg_params"] = _build_moviepy_ffmpeg_params(
+        _DEFAULT_VIDEO_CODEC, kwargs.get("ffmpeg_params")
+    )
+    clip.write_videofile(output_file, codec=_DEFAULT_VIDEO_CODEC, **fallback_kwargs)
     _disable_runtime_video_codec(failed_codec, reason)
     return _DEFAULT_VIDEO_CODEC
 
@@ -440,7 +480,7 @@ def _write_videofile_with_codec_fallback(
     硬件编码器是否可用不仅取决于 FFmpeg，还取决于显卡、驱动和当前运行环境。
     生成任务不能因为高级编码器不可用而整体失败，所以这里把回退集中处理。
     """
-    kwargs.setdefault("ffmpeg_params", _BT709_FFMPEG_PARAMS)
+    base_ffmpeg_params = kwargs.get("ffmpeg_params")
     if atomic_output:
         # Final videos can be downloaded by path while they are being rendered.
         # Keep both failed encodes and in-progress writes away from that path.
@@ -470,18 +510,25 @@ def _write_videofile_with_codec_fallback(
                 )
 
     effective_codec = _get_effective_video_codec(codec)
+    call_kwargs = dict(kwargs)
+    call_kwargs["ffmpeg_params"] = _build_moviepy_ffmpeg_params(
+        effective_codec, base_ffmpeg_params
+    )
     try:
-        clip.write_videofile(output_file, codec=effective_codec, **kwargs)
+        clip.write_videofile(output_file, codec=effective_codec, **call_kwargs)
         return effective_codec
     except Exception as exc:
         if effective_codec == _DEFAULT_VIDEO_CODEC:
             raise
+        fallback_kwargs = dict(kwargs)
+        if base_ffmpeg_params is not None:
+            fallback_kwargs["ffmpeg_params"] = base_ffmpeg_params
         return _fallback_write_videofile(
             clip,
             output_file,
             failed_codec=effective_codec,
             reason=str(exc),
-            **kwargs,
+            **fallback_kwargs,
         )
 
 
@@ -629,6 +676,7 @@ def concat_video_clips_with_ffmpeg(
     threads: int,
     output_dir: str,
     max_duration: float | None = None,
+    stream_copy: bool = False,
 ):
     # Separate renders may share a directory. Each FFmpeg process must keep its
     # own manifest until all codec attempts finish, without overwriting or
@@ -649,7 +697,7 @@ def concat_video_clips_with_ffmpeg(
 
     staged_output = None
 
-    def build_command(codec: str) -> list[str]:
+    def build_command(codec: str, *, copy_stream: bool = False) -> list[str]:
         command = [
             utils.get_ffmpeg_binary(),
             # Otherwise FFmpeg reads keys from the console it inherits: "q"
@@ -662,29 +710,37 @@ def concat_video_clips_with_ffmpeg(
             "0",
             "-i",
             concat_list_file,
-            "-c:v",
-            codec,
-            "-threads",
-            str(threads or 2),
-            "-vf",
-            _BT709_VIDEO_FILTER,
-            "-pix_fmt",
-            "yuv420p",
         ]
+        if copy_stream:
+            command.extend(["-c:v", "copy", "-movflags", "+faststart"])
+        else:
+            command.extend(
+                [
+                    "-c:v",
+                    codec,
+                    "-threads",
+                    str(threads or 2),
+                    "-vf",
+                    _BT709_VIDEO_FILTER,
+                    "-pix_fmt",
+                    "yuv420p",
+                    *ffmpeg_pipeline.get_codec_quality_params(codec, faststart=True),
+                ]
+            )
         if max_duration is not None and max_duration > 0:
             command.extend(["-t", f"{max_duration:.3f}"])
         command.append(staged_output)
         return command
 
-    def run_concat(codec: str):
-        command = build_command(codec)
+    def run_concat(codec: str, *, copy_stream: bool = False):
+        command = build_command(codec, copy_stream=copy_stream)
         # 使用 ffmpeg 只做一次串联与编码，避免 MoviePy 逐段合并时反复重编码，
         # 从而降低画质劣化与颜色偏移风险。阻塞等待期间由心跳日志体现任务仍在运行。
         result = _run_concat_with_heartbeat(command, staged_output)
         if result.returncode != 0:
             error_message = (result.stderr or result.stdout or "").strip()
             raise RuntimeError(error_message or "ffmpeg concat failed")
-        return codec
+        return "copy" if copy_stream else codec
 
     try:
         descriptor, staged_output = tempfile.mkstemp(
@@ -693,18 +749,29 @@ def concat_video_clips_with_ffmpeg(
             dir=os.path.dirname(os.path.abspath(output_file)),
         )
         os.close(descriptor)
-        effective_codec = _get_effective_video_codec()
-        try:
-            result_codec = run_concat(effective_codec)
-        except TimeoutError:
-            # A hung encoder is not evidence that another codec will work. Do
-            # not spend a second timeout period retrying the same input.
-            raise
-        except Exception as exc:
-            if effective_codec == _DEFAULT_VIDEO_CODEC:
+        result_codec = None
+        if stream_copy:
+            try:
+                result_codec = run_concat("copy", copy_stream=True)
+            except TimeoutError:
                 raise
-            result_codec = run_concat(_DEFAULT_VIDEO_CODEC)
-            _disable_runtime_video_codec(effective_codec, str(exc))
+            except Exception as copy_exc:
+                logger.warning(
+                    f"stream-copy concat failed, falling back to re-encode: {copy_exc}"
+                )
+        if result_codec is None:
+            effective_codec = _get_effective_video_codec()
+            try:
+                result_codec = run_concat(effective_codec)
+            except TimeoutError:
+                # A hung encoder is not evidence that another codec will work. Do
+                # not spend a second timeout period retrying the same input.
+                raise
+            except Exception as exc:
+                if effective_codec == _DEFAULT_VIDEO_CODEC:
+                    raise
+                result_codec = run_concat(_DEFAULT_VIDEO_CODEC)
+                _disable_runtime_video_codec(effective_codec, str(exc))
         # Failed attempts and in-progress output stay private until FFmpeg has
         # finished. Publication errors must not trigger another codec attempt.
         if os.path.getsize(staged_output) == 0:
@@ -860,9 +927,8 @@ def close_clip(clip):
             
     except Exception as e:
         logger.error(f"failed to close clip: {str(e)}")
-    
+
     del clip
-    gc.collect()
 
 def delete_files(files: List[str] | str):
     if isinstance(files, str):
@@ -956,6 +1022,35 @@ def _fit_clip_to_canvas(
             width=target_width,
             height=target_height,
         )
+
+    if mode == VideoFitMode.blur_pad:
+        # Cover-fill zoomed blurred background behind a sharp centered contain foreground.
+        bg_scale = max(width_scale, height_scale)
+        bg_w = max(target_width, math.ceil(source_width * bg_scale))
+        bg_h = max(target_height, math.ceil(source_height * bg_scale))
+        bg_crop_x = max(0, (bg_w - target_width) // 2)
+        bg_crop_y = max(0, (bg_h - target_height) // 2)
+        bg_clip = clip.resized(new_size=(bg_w, bg_h)).cropped(
+            x1=bg_crop_x, y1=bg_crop_y, width=target_width, height=target_height
+        )
+
+        def _blur_frame(frame: np.ndarray) -> np.ndarray:
+            pil = Image.fromarray(frame.astype(np.uint8))
+            small = pil.resize(
+                (max(16, target_width // 8), max(16, target_height // 8)),
+                Image.Resampling.BILINEAR,
+            ).filter(ImageFilter.GaussianBlur(radius=4))
+            blurred = small.resize((target_width, target_height), Image.Resampling.BILINEAR)
+            return np.asarray(blurred)
+
+        blurred_bg = bg_clip.image_transform(_blur_frame)
+        fg_scale = min(width_scale, height_scale)
+        fg_w = max(1, min(target_width, int(source_width * fg_scale)))
+        fg_h = max(1, min(target_height, int(source_height * fg_scale)))
+        fg_clip = clip.resized(new_size=(fg_w, fg_h)).with_position("center")
+        return video_effects.OpaqueCompositeVideoClip(
+            [blurred_bg, fg_clip], size=(target_width, target_height)
+        ).with_duration(clip.duration)
 
     # contain preserves the legacy behavior: show the complete source frame,
     # centered over a black canvas when the aspect ratios differ.
@@ -1201,6 +1296,7 @@ def combine_videos(
                 clip,
                 clip_file,
                 codec=_get_configured_video_codec(),
+                threads=threads or 2,
                 logger=None,
                 fps=fps,
             )
@@ -1310,15 +1406,31 @@ def combine_videos(
         return combined_video_path
     
     clip_files = [clip.file_path for clip in processed_clips]
+    clip_durations = [clip.duration for clip in processed_clips]
     logger.info(f"concatenating {len(clip_files)} clips with ffmpeg")
     try:
-        concat_video_clips_with_ffmpeg(
-            clip_files=clip_files,
-            output_file=combined_video_path,
-            threads=threads,
-            output_dir=output_dir,
-            max_duration=audio_duration,
-        )
+        if (
+            transition_value in ffmpeg_pipeline.XFADE_TRANSITION_MAP
+            and len(clip_files) >= 2
+        ):
+            ffmpeg_pipeline.concat_clips_with_xfade(
+                clip_files=clip_files,
+                clip_durations=clip_durations,
+                output_file=combined_video_path,
+                transition_name=transition_value,
+                transition_duration=0.5,
+                codec=_get_effective_video_codec(),
+                threads=threads,
+                max_duration=audio_duration,
+            )
+        else:
+            concat_video_clips_with_ffmpeg(
+                clip_files=clip_files,
+                output_file=combined_video_path,
+                threads=threads,
+                output_dir=output_dir,
+                max_duration=audio_duration,
+            )
         if used_video_paths is not None:
             # Exclude safety-margin clips that FFmpeg trims entirely from the output.
             elapsed = 0.0
@@ -1699,13 +1811,17 @@ def generate_video(
     shaped_font = font_path
 
     def create_text_clip(subtitle_item):
-        params.font_size = int(params.font_size)
-        params.stroke_width = int(params.stroke_width)
+        font_size_int = int(params.font_size)
+        stroke_width_int = max(0, int(round(params.stroke_width)))
         phrase = subtitle_item[1]
+        if getattr(params, "subtitle_uppercase", False):
+            phrase = phrase.upper()
         shaped = subtitle_shaping.needs_shaping(phrase)
         clip_font = shaped_font if shaped else font_path
         clip_fallbacks = subtitle_shaping.fallback_fonts(shaped_font, font_path) if shaped else []
         max_width = video_width * 0.9
+        if params.subtitle_position in ("tiktok_safe", "reels_safe", "shorts_safe"):
+            max_width = video_width * 0.78
         bg_color = resolve_subtitle_background_color()
         rounded_bg_enabled = bool(
             getattr(params, "rounded_subtitle_background", False) and bg_color
@@ -1714,7 +1830,7 @@ def generate_video(
         # 圆角背景按文字真实宽度生成，左右留白应更克制；旧矩形背景仍保留
         # 较大的安全边距，避免历史配置中的长字幕贴边或被裁切。
         padding_ratio = 0.4 if rounded_bg_enabled else 0.6
-        pad_x = int(params.font_size * padding_ratio) if has_subtitle_background else 0
+        pad_x = int(font_size_int * padding_ratio) if has_subtitle_background else 0
         # 字幕背景需要给文字左右留出明确内边距。先从可用宽度中扣除
         # padding 再换行，避免长英文或大字号刚好撑满 90% 视频宽度后，
         # 文字贴到背景框边缘，看起来像被裁切。普通矩形背景和圆角背景
@@ -1724,19 +1840,21 @@ def generate_video(
             phrase,
             max_width=text_max_width,
             font=clip_font,
-            fontsize=params.font_size,
+            fontsize=font_size_int,
             fallbacks=clip_fallbacks,
         )
-        interline = int(params.font_size * 0.25)
+        params.font_size = font_size_int
+        stroke_width_for_render = stroke_width_int
+        interline = int(font_size_int * 0.25)
         line_count = wrapped_txt.count("\n") + 1
         vertical_padding = int(params.font_size * 0.35)
         # Pillow/MoviePy 会把描边向字形上下两侧扩张，并把这部分计入每一行
         # 的行进高度。若只在整个字幕块外增加一次描边留白，粗描边多行文本
         # 仍会逐行累积误差。这里按实际行数计入双侧描边空间，默认细描边只
         # 增加少量高度，而“小字号 + 粗描边 + 多行”也能完整显示。
-        stroke_padding = int(params.stroke_width * 2 * line_count)
+        stroke_padding = int(stroke_width_for_render * 2 * line_count)
         text_clip_margin_y = max(
-            int(params.font_size * 0.3), int(params.stroke_width * 2)
+            int(params.font_size * 0.3), int(stroke_width_for_render * 2)
         )
         # MoviePy 在 `method=label` 下会自动收缩文本框高度，遇到多行字幕、
         # 描边或背景色时，容易把最后一行的下半部分裁掉。这里显式传入
@@ -1784,7 +1902,7 @@ def generate_video(
                 color=params.text_fore_color,
                 bg_color=None,
                 stroke_color=params.stroke_color,
-                stroke_width=params.stroke_width,
+                stroke_width=stroke_width_for_render,
                 interline=interline,
                 size=(box_w, None),
                 text_align="center",
@@ -1817,7 +1935,7 @@ def generate_video(
                 color=params.text_fore_color,
                 bg_color=None,
                 stroke_color=params.stroke_color,
-                stroke_width=params.stroke_width,
+                stroke_width=stroke_width_for_render,
                 interline=interline,
                 size=(int(max_width), None),
                 text_align="center",
@@ -1850,7 +1968,7 @@ def generate_video(
                     text=wrapped_txt,
                     font=font_path,
                     font_size=params.font_size,
-                    stroke_width=params.stroke_width,
+                    stroke_width=stroke_width_for_render,
                     interline=interline,
                     size=(size[0], None),
                     text_align="center",
@@ -1865,7 +1983,7 @@ def generate_video(
                 color=params.text_fore_color,
                 bg_color=None,
                 stroke_color=params.stroke_color,
-                stroke_width=params.stroke_width,
+                stroke_width=stroke_width_for_render,
                 interline=interline,
                 size=size,
                 text_align="center",
@@ -1882,6 +2000,12 @@ def generate_video(
 
         if params.subtitle_position == "bottom":
             _clip = _clip.with_position(("center", video_height * 0.95 - _clip.h))
+        elif params.subtitle_position == "tiktok_safe":
+            _clip = _clip.with_position(("center", video_height * 0.68 - _clip.h / 2))
+        elif params.subtitle_position == "reels_safe":
+            _clip = _clip.with_position(("center", video_height * 0.70 - _clip.h / 2))
+        elif params.subtitle_position == "shorts_safe":
+            _clip = _clip.with_position(("center", video_height * 0.72 - _clip.h / 2))
         elif params.subtitle_position == "top":
             _clip = _clip.with_position(("center", video_height * 0.05))
         elif params.subtitle_position in ("two_thirds_bottom", "two_thirds", "2/3_bottom"):
@@ -1901,6 +2025,162 @@ def generate_video(
         else:  # center
             _clip = _clip.with_position(("center", "center"))
         return _clip
+
+    # Fast FFmpeg-native path for karaoke/ASS subtitles, EBU R128/ducking audio mastering,
+    # and creator overlays (progress bar, hook card, watermark) when real media files exist.
+    engine_choice = getattr(params, "subtitle_render_engine", "auto")
+    wants_ffmpeg_features = (
+        engine_choice == "ass"
+        or getattr(params, "subtitle_display_mode", "sentence") == "karaoke"
+        or bool(getattr(params, "audio_ducking_enabled", False))
+        or bool(getattr(params, "audio_loudnorm_enabled", False))
+        or bool(getattr(params, "progress_bar_enabled", False))
+        or bool((getattr(params, "hook_title_text", "") or "").strip())
+        or bool(getattr(params, "watermark_path", None))
+    )
+    if (
+        engine_choice != "pillow"
+        and wants_ffmpeg_features
+        and os.path.isfile(video_path)
+        and os.path.isfile(audio_path)
+    ):
+        has_subtitles = bool(
+            params.subtitle_enabled and subtitle_path and os.path.isfile(subtitle_path)
+        )
+        needs_rtl_shaping = False
+        if has_subtitles:
+            raw_cues = moviepy_subtitles(subtitle_path)
+            needs_rtl_shaping = any(
+                subtitle_shaping.needs_shaping(text) for _, text in raw_cues
+            )
+
+        if not needs_rtl_shaping or engine_choice == "ass":
+            with ExitStack() as probe_stack:
+                vid_probe = probe_stack.enter_context(
+                    _open_video_clip_quietly(video_path)
+                )
+                actual_width, actual_height = (int(v) for v in vid_probe.size)
+                vid_duration = float(getattr(vid_probe, "duration", 1.0) or 1.0)
+                audio_probe = probe_stack.enter_context(AudioFileClip(audio_path))
+                target_duration = float(getattr(audio_probe, "duration", 0.0) or 0.0)
+            if target_duration <= 0:
+                target_duration = vid_duration
+            if actual_width > 0 and actual_height > 0:
+                video_width, video_height = actual_width, actual_height
+
+            bgm_enabled = bgm_service.should_use_bgm(
+                params.bgm_type, params.bgm_volume
+            )
+            bgm_file = ""
+            if bgm_enabled:
+                bgm_file = (
+                    bgm_file_override
+                    if bgm_file_override is not None
+                    else get_bgm_file(
+                        bgm_type=params.bgm_type,
+                        bgm_file=params.bgm_file,
+                    )
+                )
+
+            resolved_watermark = None
+            raw_watermark = getattr(params, "watermark_path", None)
+            if raw_watermark:
+                for allowed_root in (
+                    utils.storage_dir("local_videos", create=True),
+                    utils.resource_dir(),
+                ):
+                    try:
+                        resolved_watermark = file_security.resolve_path_within_directory(
+                            allowed_root, raw_watermark
+                        )
+                        break
+                    except ValueError:
+                        continue
+
+            ass_file = None
+            if has_subtitles:
+                fd, ass_file = tempfile.mkstemp(
+                    prefix=".subtitles-", suffix=".ass", dir=output_dir
+                )
+                os.close(fd)
+                ass_subtitles.write_ass_from_srt(
+                    subtitle_path,
+                    ass_file,
+                    video_width=video_width,
+                    video_height=video_height,
+                    font_path=font_path or None,
+                    font_size=int(params.font_size),
+                    text_fore_color=params.text_fore_color or "#FFFFFF",
+                    highlight_color=getattr(params, "subtitle_highlight_color", "#FFE600")
+                    or "#FFE600",
+                    stroke_color=params.stroke_color or "#000000",
+                    stroke_width=float(params.stroke_width),
+                    background_color=resolve_subtitle_background_color() or False,
+                    subtitle_position=params.subtitle_position or "bottom",
+                    custom_position=float(getattr(params, "custom_position", 70.0)),
+                    display_mode=getattr(params, "subtitle_display_mode", "sentence"),
+                    animation=getattr(params, "subtitle_animation", "none"),
+                    max_words_per_line=int(
+                        getattr(params, "subtitle_max_words_per_line", 4)
+                    ),
+                    uppercase=bool(getattr(params, "subtitle_uppercase", False)),
+                    shadow=bool(getattr(params, "subtitle_shadow", True)),
+                )
+
+            try:
+                with _stage_heartbeat("final video render (ffmpeg)"):
+                    _, bgm_ok = ffmpeg_pipeline.render_final_video_ffmpeg(
+                        video_path=video_path,
+                        audio_path=audio_path,
+                        output_file=output_file,
+                        video_width=video_width,
+                        video_height=video_height,
+                        duration=target_duration,
+                        codec=_get_effective_video_codec(),
+                        threads=params.n_threads or 2,
+                        audio_bitrate=audio_bitrate,
+                        voice_volume=1.0
+                        if params.voice_volume is None
+                        else float(params.voice_volume),
+                        bgm_file=bgm_file,
+                        bgm_volume=0.0
+                        if params.bgm_volume is None
+                        else float(params.bgm_volume),
+                        loop_bgm=True,
+                        ducking_enabled=bool(
+                            getattr(params, "audio_ducking_enabled", False)
+                        ),
+                        loudnorm_enabled=bool(
+                            getattr(params, "audio_loudnorm_enabled", False)
+                        ),
+                        bgm_fade_in=float(getattr(params, "bgm_fade_in_seconds", 0.0)),
+                        bgm_fade_out=float(getattr(params, "bgm_fade_out_seconds", 3.0)),
+                        ass_path=ass_file,
+                        fonts_dir=utils.font_dir(),
+                        progress_bar_enabled=bool(
+                            getattr(params, "progress_bar_enabled", False)
+                        ),
+                        progress_bar_color=getattr(
+                            params, "progress_bar_color", "#FF3B5C"
+                        )
+                        or "#FF3B5C",
+                        hook_title_text=getattr(params, "hook_title_text", "") or "",
+                        hook_title_duration=float(
+                            getattr(params, "hook_title_duration", 2.5)
+                        ),
+                        hook_font_path=font_path or None,
+                        watermark_path=resolved_watermark,
+                        watermark_position=getattr(
+                            params, "watermark_position", "top_right"
+                        ),
+                        watermark_opacity=float(
+                            getattr(params, "watermark_opacity", 0.65)
+                        ),
+                    )
+                return bgm_ok
+            finally:
+                if ass_file:
+                    delete_files(ass_file)
 
     # MoviePy 的 CompositeAudioClip.close() 不会关闭子 AudioFileClip。这里用
     # ExitStack 显式持有所有原始文件 reader，确保成功、字幕异常、混音失败和
@@ -2023,18 +2303,13 @@ def generate_video(
 _ZOOM_CACHE_TAG = "-smooth"
 
 
-def _smooth_zoom_clip(clip, zoom_amount: float):
+def _smooth_zoom_clip(
+    clip,
+    zoom_amount: float,
+    motion: ImageMotion = ImageMotion.zoom,
+):
     """
-    以亚像素精度生成缓慢放大的片段，画布尺寸保持不变。
-
-    旧实现 `clip.resized(lambda t: ...)` 每帧把图片缩放到整数尺寸，再按整数
-    偏移居中裁切。放大速度很慢时（每秒约 3%），相邻帧的尺寸要么不变、要么
-    跳 1px，中心偏移也随取整来回摆动，成片里表现为画面抖动/顿挫，放大到
-    1080x1920 后更明显。
-
-    这里固定输出尺寸，每帧以图片中心为原点做仿射变换（BICUBIC 插值），
-    缩放比例随时间连续变化。构图与旧实现一致：从原图开始，以中心为基准
-    放大并裁掉超出画布的部分。带透明通道的图片同样处理遮罩。
+    以亚像素精度生成缓慢缩放或 Ken Burns 运镜片段，画布尺寸保持不变。
     """
     base = Image.fromarray(np.asarray(clip.get_frame(0)).astype("uint8"))
     width, height = base.size
@@ -2045,13 +2320,46 @@ def _smooth_zoom_clip(clip, zoom_amount: float):
         mask_frame = np.asarray(clip.mask.get_frame(0)) * 255
         mask_base = Image.fromarray(mask_frame.clip(0, 255).astype("uint8"))
 
+    effective_motion = motion
+    if motion == ImageMotion.ken_burns:
+        effective_motion = random.choice(
+            (
+                ImageMotion.zoom,
+                ImageMotion.zoom_out,
+                ImageMotion.pan_left,
+                ImageMotion.pan_right,
+            )
+        )
+
     def warp(image, t, resample):
-        progress = min(max(t, 0.0), duration) / duration
-        scale = 1.0 + zoom_amount * progress
-        # 输出像素 (x, y) 取自原图 (cx + (x - cx) / s, cy + (y - cy) / s)。
+        raw_progress = min(max(t, 0.0), duration) / duration
+        # Smoothstep easing for pan/ken_burns; linear for legacy zoom to preserve exact look.
+        eased = (
+            raw_progress
+            if effective_motion == ImageMotion.zoom
+            else raw_progress * raw_progress * (3.0 - 2.0 * raw_progress)
+        )
+        pan_shift_x = 0.0
+        if effective_motion == ImageMotion.zoom_out:
+            scale = 1.0 + zoom_amount * (1.0 - eased)
+        elif effective_motion == ImageMotion.pan_left:
+            scale = 1.0 + max(0.12, zoom_amount)
+            max_shift = (width - width / scale) * 0.45
+            pan_shift_x = max_shift * (1.0 - 2.0 * eased)
+        elif effective_motion == ImageMotion.pan_right:
+            scale = 1.0 + max(0.12, zoom_amount)
+            max_shift = (width - width / scale) * 0.45
+            pan_shift_x = -max_shift * (1.0 - 2.0 * eased)
+        else:
+            scale = 1.0 + zoom_amount * eased
+        # 输出像素 (x, y) 取自原图 (cx + (x - cx) / s + dx, cy + (y - cy) / s)。
         coefficients = (
-            1 / scale, 0, center_x - center_x / scale,
-            0, 1 / scale, center_y - center_y / scale,
+            1 / scale,
+            0,
+            center_x - center_x / scale + pan_shift_x,
+            0,
+            1 / scale,
+            center_y - center_y / scale,
         )
         return image.transform(
             (width, height), Image.AFFINE, coefficients, resample=resample
@@ -2070,56 +2378,67 @@ def _smooth_zoom_clip(clip, zoom_amount: float):
     return zoomed.with_position("center")
 
 
+def _is_cached_mp4_ready(path: str) -> bool:
+    try:
+        if not os.path.isfile(path) or os.path.getsize(path) < 1024:
+            return False
+        with open(path, "rb") as fh:
+            header = fh.read(32)
+        return b"ftyp" in header
+    except OSError:
+        return False
+
+
 def render_image_zoom_video(
     image_path: str, clip_duration: int = 5, image_motion: ImageMotion = ImageMotion.zoom
 ) -> str:
     """
-    将单张图片渲染为静止或缓慢放大的 mp4 片段，返回输出文件路径。
-
-    local 素材预处理和 OpenAI 兼容文生图素材共用这段"图片 → 片段"渲染
-    逻辑：默认保留每秒约 3% 的动态放大，静止模式只固定播放时长。
-    此设置与片段转场独立。渲染异常由调用方按各自素材源的失败约定处理。
+    将单张图片渲染为静止或缓慢运镜的 mp4 片段，返回输出文件路径。
     """
     motion = ImageMotion(image_motion)
     clip, _ = _open_image_clip_with_fallback(image_path)
     clip = clip.with_duration(clip_duration).with_position("center")
     temp_path = ""
     try:
-        # 放大模式以亚像素精度逐帧放大，静止模式保留原始构图及透明背景处理。
+        # Compute deterministic cache identity before rendering so repeat runs
+        # reuse already-rendered real MP4 clips immediately.
+        source_digest = hashlib.sha256(os.fsencode(os.path.abspath(image_path)))
+        source_frame = clip.get_frame(0)
+        source_digest.update(str(source_frame.shape).encode())
+        source_digest.update(source_frame.tobytes())
+        if clip.mask is not None:
+            source_digest.update(clip.mask.get_frame(0).tobytes())
+        source_identity = source_digest.hexdigest()
+        duration_identity = hashlib.sha256(str(clip_duration).encode()).hexdigest()[:16]
+        motion_tag = _ZOOM_CACHE_TAG if motion != ImageMotion.static else ""
+        video_file = os.path.join(
+            os.path.dirname(image_path),
+            f"{source_identity}.{motion.value}{motion_tag}-{duration_identity}.mp4",
+        )
+        if _is_cached_mp4_ready(video_file):
+            return video_file
+
         image_clip = (
-            _smooth_zoom_clip(clip, clip_duration * 0.03)
-            if motion == ImageMotion.zoom
+            _smooth_zoom_clip(clip, clip_duration * 0.03, motion=motion)
+            if motion != ImageMotion.static
             else clip
         )
 
-        # Optionally, create a composite video clip containing the zoomed clip.
-        # This is useful if you want to add other elements to the video.
         final_clip = CompositeVideoClip([image_clip], bg_color=(0, 0, 0))
         try:
-            # The duration changes the rendered content, so it must be part of
-            # the output identity. Different tasks may render the same image
-            # concurrently; only publish a complete MP4 after MoviePy closes it.
-            source_digest = hashlib.sha256(os.fsencode(os.path.abspath(image_path)))
-            source_frame = clip.get_frame(0)
-            source_digest.update(str(source_frame.shape).encode())
-            source_digest.update(source_frame.tobytes())
-            if clip.mask is not None:
-                source_digest.update(clip.mask.get_frame(0).tobytes())
-            source_identity = source_digest.hexdigest()
-            duration_identity = hashlib.sha256(str(clip_duration).encode()).hexdigest()[:16]
-            motion_tag = _ZOOM_CACHE_TAG if motion == ImageMotion.zoom else ""
-            video_file = os.path.join(
-                os.path.dirname(image_path),
-                f"{source_identity}.{motion.value}{motion_tag}-{duration_identity}.mp4",
-            )
             descriptor, temp_path = tempfile.mkstemp(
                 prefix=".image-zoom-",
                 suffix=".mp4",
                 dir=os.path.dirname(os.path.abspath(video_file)),
             )
             os.close(descriptor)
-            final_clip.write_videofile(
-                temp_path, fps=30, logger=None, ffmpeg_params=_BT709_FFMPEG_PARAMS
+            _write_videofile_with_codec_fallback(
+                final_clip,
+                temp_path,
+                codec=_get_configured_video_codec(),
+                fps=30,
+                logger=None,
+                ffmpeg_params=_BT709_FFMPEG_PARAMS,
             )
         finally:
             close_clip(final_clip)

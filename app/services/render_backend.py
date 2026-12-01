@@ -67,3 +67,26 @@ class LocalMoviePyBackend:
 
     def generate_video(self, *args, **kwargs) -> bool:
         return video.generate_video(*args, **kwargs)
+
+
+class FFmpegNativeBackend(LocalMoviePyBackend):
+    """FFmpeg-native backend preferring ASS subtitles, audio mastering, and stream copy."""
+
+    def generate_video(
+        self,
+        video_path: str,
+        audio_path: str,
+        subtitle_path: str,
+        output_file: str,
+        params: VideoParams,
+        bgm_file_override: str | None = None,
+    ) -> bool:
+        patched_params = params.model_copy(update={"subtitle_render_engine": "ass"})
+        return video.generate_video(
+            video_path=video_path,
+            audio_path=audio_path,
+            subtitle_path=subtitle_path,
+            output_file=output_file,
+            params=patched_params,
+            bgm_file_override=bgm_file_override,
+        )

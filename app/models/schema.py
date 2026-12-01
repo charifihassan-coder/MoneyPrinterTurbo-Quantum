@@ -36,12 +36,18 @@ class VideoTransitionMode(str, Enum):
     slide_out = "SlideOut"
     zoom_in = "ZoomIn"
     zoom_out = "ZoomOut"
+    cross_dissolve = "CrossDissolve"
+    wipe_left = "WipeLeft"
+    smooth_left = "SmoothLeft"
+    smooth_right = "SmoothRight"
+    flash_white = "FlashWhite"
 
 
 class VideoAspect(str, Enum):
     landscape = "16:9"
     portrait = "9:16"
     square = "1:1"
+    instagram_portrait = "4:5"
 
     def to_resolution(self):
         if self == VideoAspect.landscape:
@@ -50,6 +56,8 @@ class VideoAspect(str, Enum):
             return 1080, 1920
         elif self == VideoAspect.square:
             return 1080, 1080
+        elif self == VideoAspect.instagram_portrait:
+            return 1080, 1350
         raise ValueError(f"unsupported video aspect: {self}")
 
 
@@ -58,16 +66,23 @@ class VideoFitMode(str, Enum):
 
     cover = "cover"
     contain = "contain"
+    blur_pad = "blur_pad"
 
 
 class ImageMotion(str, Enum):
     static = "static"
     zoom = "zoom"
+    zoom_out = "zoom_out"
+    pan_left = "pan_left"
+    pan_right = "pan_right"
+    ken_burns = "ken_burns"
 
 
-SubtitleDisplayMode = Literal["sentence", "word_by_word"]
+SubtitleDisplayMode = Literal["sentence", "word_by_word", "karaoke"]
 SubtitleAnimation = Literal["none", "pop_spring"]
-_SUBTITLE_DISPLAY_MODES = ("sentence", "word_by_word")
+SubtitleRenderEngine = Literal["auto", "ass", "pillow"]
+WatermarkPosition = Literal["top_left", "top_right", "bottom_left", "bottom_right"]
+_SUBTITLE_DISPLAY_MODES = ("sentence", "word_by_word", "karaoke")
 _SUBTITLE_ANIMATIONS = ("none", "pop_spring")
 
 
@@ -170,6 +185,35 @@ class VideoParams(BaseModel):
     font_size: int = Field(default=60, ge=1)
     stroke_color: Optional[str] = "#000000"
     stroke_width: float = Field(default=1.5, ge=0, allow_inf_nan=False)
+    subtitle_highlight_color: Optional[str] = "#FFE600"
+    subtitle_max_words_per_line: int = Field(default=4, ge=1, le=12)
+    subtitle_uppercase: bool = False
+    subtitle_shadow: bool = True
+    subtitle_render_engine: SubtitleRenderEngine = "auto"
+
+    video_transition_duration: float = Field(default=0.5, ge=0.1, le=2.0, allow_inf_nan=False)
+    audio_ducking_enabled: bool = False
+    audio_loudnorm_enabled: bool = False
+    bgm_fade_in_seconds: float = Field(default=0.0, ge=0.0, le=10.0, allow_inf_nan=False)
+    bgm_fade_out_seconds: float = Field(default=3.0, ge=0.0, le=10.0, allow_inf_nan=False)
+    keep_source_audio_volume: float = Field(default=0.0, ge=0.0, le=1.0, allow_inf_nan=False)
+
+    hook_title_text: str = Field(default="", max_length=200)
+    hook_title_duration: float = Field(default=2.5, ge=0.5, le=8.0, allow_inf_nan=False)
+    progress_bar_enabled: bool = False
+    progress_bar_color: str = "#FF3B5C"
+    watermark_path: Optional[str] = None
+    watermark_position: WatermarkPosition = "top_right"
+    watermark_opacity: float = Field(default=0.65, ge=0.05, le=1.0, allow_inf_nan=False)
+
+    script_preset: str = Field(default="", max_length=64)
+    target_duration_seconds: Optional[int] = Field(default=None, ge=5, le=600)
+    align_clips_to_subtitles: bool = False
+    webhook_url: Optional[str] = None
+    generate_thumbnail: bool = False
+    export_seo_metadata: bool = False
+    scheduled_publish_at: Optional[str] = None
+
     n_threads: Optional[int] = 2
     paragraph_number: int = Field(default=1, ge=1, le=10)
     video_script_prompt: str = Field(default="", max_length=2000)

@@ -6,8 +6,8 @@ COPY --from=ghcr.io/astral-sh/uv:0.12.12 /uv /usr/local/bin/uv
 # Set the working directory in the container
 WORKDIR /MoneyPrinterTurbo
 
-# 设置/MoneyPrinterTurbo目录权限为777
-RUN chmod 777 /MoneyPrinterTurbo
+# Create non-root runtime user
+RUN groupadd --system mpt && useradd --system --gid mpt --home-dir /MoneyPrinterTurbo --shell /usr/sbin/nologin mpt
 
 ENV PYTHONPATH="/MoneyPrinterTurbo"
 
@@ -101,10 +101,16 @@ RUN export UV_HTTP_TIMEOUT=60 UV_HTTP_RETRIES=3; \
     fi
 
 # Now copy the rest of the codebase into the image
-COPY . .
+COPY --chown=mpt:mpt . .
+RUN mkdir -p /MoneyPrinterTurbo/storage && chown -R mpt:mpt /MoneyPrinterTurbo/storage
+
+USER mpt
 
 # Expose the port the app runs on
 EXPOSE 8501
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3)" || exit 1
 
 # 容器内部必须监听 0.0.0.0，宿主机仍通过 docker 端口映射限制为 127.0.0.1。
 # browser.serverAddress 只决定浏览器展示的访问地址，不能替代 server.address。

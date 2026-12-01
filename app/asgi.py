@@ -1,13 +1,16 @@
 """Application implementation - ASGI."""
 
+import hashlib
 import math
 import os
+import threading
+import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
-from fastapi.exceptions import RequestValidationError
 from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -17,7 +20,98 @@ from app.config import config
 from app.controllers import base
 from app.models.exception import HttpException
 from app.router import root_api_router
+from app.services import state as sm
 from app.utils import utils
+
+
+_DOCS_EXACT_PATHS = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
+_LLM_RATE_LIMITED_PATHS = frozenset(
+    {"/api/v1/scripts", "/api/v1/terms", "/api/v1/social-metadata"}
+)
+_UPLOAD_RATE_LIMITED_PATHS = frozenset({"/api/v1/musics", "/api/v1/video_materials"})
+
+
+class _TokenBucketRateLimiter:
+    """Lightweight in-process per-client token-bucket rate limiter."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._buckets: dict[tuple[str, str], tuple[float, float]] = {}
+
+    def reset(self) -> None:
+        with self._lock:
+            self._buckets.clear()
+
+    def allow(self, client_key: str, bucket_name: str, rpm: int) -> tuple[bool, int]:
+        if rpm <= 0:
+            return True, 0
+        now = time.monotonic()
+        rate_per_sec = float(rpm) / 60.0
+        capacity = float(rpm)
+        key = (client_key, bucket_name)
+        with self._lock:
+            # Periodic bound on memory growth from rotating client IPs.
+            if len(self._buckets) > 4096:
+                stale_cutoff = now - 300.0
+                self._buckets = {
+                    k: v for k, v in self._buckets.items() if v[1] >= stale_cutoff
+                }
+            tokens, last_ts = self._buckets.get(key, (capacity, now))
+            elapsed = max(0.0, now - last_ts)
+            tokens = min(capacity, tokens + elapsed * rate_per_sec)
+            if tokens >= 1.0:
+                self._buckets[key] = (tokens - 1.0, now)
+                return True, 0
+            retry_after = max(1, int(math.ceil((1.0 - tokens) / rate_per_sec)))
+            self._buckets[key] = (tokens, now)
+            return False, retry_after
+
+
+_rate_limiter = _TokenBucketRateLimiter()
+
+
+def reset_rate_limiter() -> None:
+    """Clear in-memory rate-limit buckets (for testing or admin resets)."""
+    _rate_limiter.reset()
+
+
+def _is_api_docs_path(path: str) -> bool:
+    return path in _DOCS_EXACT_PATHS or path.startswith("/docs/") or path.startswith("/redoc/")
+
+
+def _is_api_docs_public() -> bool:
+    raw = os.getenv("MPT_ENABLE_API_DOCS")
+    if raw is not None:
+        return raw.strip().lower() in ("1", "true", "yes", "on")
+    return bool(config.app.get("enable_api_docs_public", False))
+
+
+def _client_rate_limit_key(request: Request) -> str:
+    api_key = request.headers.get("x-api-key")
+    if api_key:
+        digest = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16]
+        return f"key:{digest}"
+    client = request.client
+    host = client.host if client and client.host else "unknown"
+    return f"ip:{host}"
+
+
+def _resolve_rate_limit_bucket(request: Request) -> tuple[str, int] | None:
+    if not config.app.get("rate_limit_enabled", True):
+        return None
+    path = request.url.path
+    if not path.startswith("/api/v1/"):
+        return None
+    if request.method == "OPTIONS":
+        return None
+    if request.method == "POST" and path in _LLM_RATE_LIMITED_PATHS:
+        rpm = int(config.app.get("rate_limit_llm_rpm", 30))
+        return ("llm", rpm)
+    if request.method == "POST" and path in _UPLOAD_RATE_LIMITED_PATHS:
+        rpm = int(config.app.get("rate_limit_upload_rpm", 30))
+        return ("upload", rpm)
+    rpm = int(config.app.get("rate_limit_rpm", 120))
+    return ("api", rpm)
 
 
 @asynccontextmanager
@@ -41,6 +135,13 @@ async def application_lifespan(_: FastAPI):
     # 跨平台发布由当前进程线程池执行，不会在服务重启后恢复。启动时把 Redis
     # 中确认已失去执行进程的活动状态收敛为失败，避免任务永久无法删除。
     from app.services import task as task_service
+
+    if isinstance(sm.state, sm.SqliteState):
+        recovered_tasks = sm.state.recover_interrupted_tasks()
+        if recovered_tasks:
+            logger.warning(
+                f"recovered {recovered_tasks} interrupted task(s) left in PROCESSING state"
+            )
 
     task_service.recover_interrupted_cross_posts()
 
@@ -286,20 +387,32 @@ app = get_application()
 
 @app.middleware("http")
 async def protect_generated_task_files(request: Request, call_next):
-    """保护任务产物静态路由，防止绕过 API 鉴权直接下载。
-
-    ``/tasks`` 由 StaticFiles 独立挂载，无法复用 APIRouter 的依赖，
-    因此在中间件中调用同一个 verify_token。鉴权函数会在未配置
-    api_key 时放行；OPTIONS 预检请求也保留给 CORS 中间件处理。
-    """
+    """Protect /tasks static artifacts, API docs (when api_key is set), and enforce rate limits."""
 
     request_path = request.url.path
     is_task_file = request_path == "/tasks" or request_path.startswith("/tasks/")
-    if is_task_file and request.method != "OPTIONS":
+    is_gated_docs = _is_api_docs_path(request_path) and not _is_api_docs_public()
+    if (is_task_file or is_gated_docs) and request.method != "OPTIONS":
         try:
             base.verify_token(request)
         except HttpException as exception:
             return exception_handler(request, exception)
+
+    bucket = _resolve_rate_limit_bucket(request)
+    if bucket is not None:
+        bucket_name, rpm = bucket
+        allowed, retry_after = _rate_limiter.allow(
+            _client_rate_limit_key(request), bucket_name, rpm
+        )
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                headers={"Retry-After": str(retry_after)},
+                content=utils.get_response(
+                    status=429,
+                    message=f"rate limit exceeded ({bucket_name}); retry after {retry_after}s",
+                ),
+            )
 
     return await call_next(request)
 

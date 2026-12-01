@@ -61,11 +61,17 @@ class TestTaskStaticFiles(unittest.TestCase):
         self.assertEqual(accepted.text, "protected task artifact")
 
     def test_configured_key_does_not_protect_health_or_docs(self):
-        """健康检查和 Swagger 文档保持公开，方便部署探针与人工配置。"""
+        """健康检查保持公开；启用 API Key 后 Swagger 默认受保护，除非显式开放。"""
 
         config.app["api_key"] = "task-file-secret"
 
         self.assertEqual(self.client.get("/ping").status_code, 200)
+        self.assertEqual(self.client.get("/docs").status_code, 401)
+        self.assertEqual(
+            self.client.get("/docs", headers={"x-api-key": "task-file-secret"}).status_code,
+            200,
+        )
+        config.app["enable_api_docs_public"] = True
         self.assertEqual(self.client.get("/docs").status_code, 200)
 
     def test_unconfigured_cors_rejects_task_file_preflight(self):

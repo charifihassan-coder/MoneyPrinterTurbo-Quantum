@@ -7,8 +7,9 @@
 # =============================================================================
 # Log level: DEBUG, INFO, WARNING, or ERROR.
 log_level = "DEBUG"
-# Use 127.0.0.1 for local-only access. 0.0.0.0 listens on all network interfaces.
-listen_host = "0.0.0.0"
+# Use 127.0.0.1 for local-only access (secure default). Override with
+# MPT_LISTEN_HOST=0.0.0.0 in containers or trusted LAN deployments.
+listen_host = "127.0.0.1"
 listen_port = 8080
 
 [diagnostics]

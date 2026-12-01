@@ -660,11 +660,68 @@ def save_config():
                     f.write(serialized_config)
                     f.flush()
                     os.fsync(f.fileno())
+            if os.name != "nt":
+                try:
+                    os.chmod(config_file, 0o600)
+                except OSError:
+                    pass
             _cfg.clear()
             _cfg.update(config_to_save)
         finally:
             if temp_path and os.path.exists(temp_path):
                 os.remove(temp_path)
+
+
+def _parse_env_bool(raw_value: str) -> bool:
+    return raw_value.strip().lower() in ("1", "true", "yes", "on")
+
+
+def apply_env_overrides() -> None:
+    """Apply environment-variable overrides with precedence over config.toml.
+
+    Allows secure secret injection in Docker/CI without persisting credentials
+    in plaintext files.
+    """
+    global listen_host, listen_port
+
+    env_listen_host = os.getenv("MPT_LISTEN_HOST")
+    if env_listen_host:
+        listen_host = env_listen_host.strip()
+
+    env_listen_port = os.getenv("MPT_LISTEN_PORT")
+    if env_listen_port:
+        try:
+            listen_port = int(env_listen_port.strip())
+        except ValueError:
+            logger.warning(f"ignoring invalid MPT_LISTEN_PORT: {env_listen_port!r}")
+
+    env_api_key = os.getenv("MPT_API_KEY")
+    if env_api_key is not None:
+        app["api_key"] = env_api_key
+
+    env_redis_host = os.getenv("MPT_APP_REDIS_HOST") or os.getenv("REDIS_HOST")
+    if env_redis_host:
+        app["redis_host"] = env_redis_host
+    else:
+        app.setdefault("redis_host", "localhost")
+
+    env_redis_password = os.getenv("MPT_APP_REDIS_PASSWORD") or os.getenv(
+        "MPT_REDIS_PASSWORD"
+    )
+    if env_redis_password is not None:
+        app["redis_password"] = env_redis_password
+
+    env_allow_private = os.getenv("MPT_ALLOW_PRIVATE_URLS")
+    if env_allow_private is not None:
+        app["allow_private_urls"] = _parse_env_bool(env_allow_private)
+
+    env_state_backend = os.getenv("MPT_STATE_BACKEND")
+    if env_state_backend:
+        app["state_backend"] = env_state_backend.strip().lower()
+
+    env_webui_password = os.getenv("MPT_WEBUI_PASSWORD")
+    if env_webui_password is not None:
+        ui["access_password"] = env_webui_password
 
 
 _cfg = load_config()
@@ -692,7 +749,7 @@ ui = _SynchronizedConfig(
 hostname = socket.gethostname()
 
 log_level = _cfg.get("log_level", "DEBUG")
-listen_host = _cfg.get("listen_host", "0.0.0.0")
+listen_host = _cfg.get("listen_host", "127.0.0.1")
 listen_port = _cfg.get("listen_port", 8080)
 project_name = _cfg.get("project_name", "MoneyPrinterTurbo")
 project_description = _cfg.get(
@@ -702,10 +759,7 @@ project_description = _cfg.get(
 project_version = _cfg.get("project_version", __version__)
 reload_debug = False
 
-app["redis_host"] = os.getenv(
-    "MPT_APP_REDIS_HOST",
-    os.getenv("REDIS_HOST", app.get("redis_host", "localhost")),
-)
+apply_env_overrides()
 
 ffmpeg_path = app.get("ffmpeg_path", "")
 if ffmpeg_path:

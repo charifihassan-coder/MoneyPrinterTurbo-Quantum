@@ -361,7 +361,20 @@ def delete_video(request: Request, task_id: str = Path(..., description="Task ID
             )
 
         tasks_dir = utils.task_dir()
-        current_task_dir = os.path.join(tasks_dir, task_id)
+        try:
+            current_task_dir = file_security.resolve_path_within_directory(
+                tasks_dir, task_id, require_file=False
+            )
+        except ValueError as exc:
+            logger.warning(
+                f"refuse to delete task outside tasks_dir: request_id={request_id}, "
+                f"task_id={task_id!r}, error={exc}"
+            )
+            raise HttpException(
+                task_id=request_id,
+                status_code=400,
+                message=f"{request_id}: invalid task_id",
+            ) from exc
         if os.path.exists(current_task_dir):
             try:
                 shutil.rmtree(current_task_dir)
@@ -560,12 +573,14 @@ async def stream_video(request: Request, file_path: str):
         raise
     length = end - start + 1
 
+    stream_chunk_size = 256 * 1024
+
     def file_iterator():
         try:
             video_file.seek(start, os.SEEK_SET)
             remaining = length
             while remaining > 0:
-                data = video_file.read(min(4096, remaining))
+                data = video_file.read(min(stream_chunk_size, remaining))
                 if not data:
                     break
                 remaining -= len(data)

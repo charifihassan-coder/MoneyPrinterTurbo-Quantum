@@ -1386,6 +1386,10 @@ def save_video(
     if request_headers:
         headers.update(request_headers)
 
+    from app.utils import url_security
+
+    url_security.validate_outbound_url(video_url)
+
     # A nonempty file is treated as a cache hit above. Keep the final path
     # unpublished until the complete download has passed media validation, so a
     # failed download cannot poison this or another concurrent task's cache.
@@ -1609,6 +1613,13 @@ def _openai_image_download_bytes(
     图片已经按张计费，下载失败时优先重试原地址，而不是回退到重新生成，
     避免为同一张图重复付费。全部重试失败时抛错，阻止外层购买下一张图。
     """
+    from app.utils import url_security
+
+    try:
+        url_security.validate_outbound_url(image_url)
+    except url_security.SSRFError as exc:
+        return None, f"blocked unsafe image download URL: {exc}"
+
     failure_detail = "no download attempt was made"
     for attempt in range(1, OPENAI_IMAGE_MAX_DOWNLOAD_ATTEMPTS + 1):
         response = None

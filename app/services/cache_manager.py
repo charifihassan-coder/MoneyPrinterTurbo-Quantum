@@ -252,3 +252,121 @@ def clean_video_cache(max_age_days: int | None = None) -> VideoCacheCleanupResul
         deleted_size=deleted_size,
         failed_count=failed_count,
     )
+
+
+_DERIVED_LOCAL_ARTIFACT_PATTERN = re.compile(
+    r"^.+(\.sanitized\.png|\.(zoom|static)-smooth-[a-zA-Z0-9._-]+\.mp4)$"
+)
+
+
+def clean_derived_local_artifacts(
+    max_age_days: int | None = None,
+) -> VideoCacheCleanupResult:
+    """Clean temporary sanitized images and rendered image-zoom MP4s in storage/local_videos."""
+    _validate_max_age_days(max_age_days)
+    local_dir = os.path.realpath(utils.storage_dir("local_videos"))
+    now = time.time()
+    deleted_count = 0
+    deleted_size = 0
+    failed_count = 0
+
+    try:
+        entries = os.scandir(local_dir)
+    except FileNotFoundError:
+        return VideoCacheCleanupResult()
+    except OSError as exc:
+        logger.warning(f"failed to scan local_videos directory: {exc}")
+        return VideoCacheCleanupResult(failed_count=1)
+
+    with entries:
+        for entry in entries:
+            if not _DERIVED_LOCAL_ARTIFACT_PATTERN.fullmatch(entry.name):
+                continue
+            try:
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+                stat_result = os.stat(entry.path, follow_symlinks=False)
+                if (
+                    max_age_days is not None
+                    and stat_result.st_mtime >= now - max_age_days * _SECONDS_PER_DAY
+                ):
+                    continue
+                if os.path.realpath(os.path.dirname(entry.path)) != local_dir:
+                    continue
+                os.unlink(entry.path)
+                deleted_count += 1
+                deleted_size += stat_result.st_size
+            except OSError as exc:
+                failed_count += 1
+                logger.warning(
+                    f"failed to delete derived local artifact: file={entry.name}, error={exc}"
+                )
+
+    return VideoCacheCleanupResult(
+        deleted_count=deleted_count,
+        deleted_size=deleted_size,
+        failed_count=failed_count,
+    )
+
+
+def clean_expired_tasks(
+    max_age_days: int,
+    *,
+    active_task_ids: set[str] | None = None,
+) -> VideoCacheCleanupResult:
+    """Delete completed/stale task directories in storage/tasks older than *max_age_days*."""
+    import shutil
+
+    _validate_max_age_days(max_age_days)
+    if max_age_days is None:
+        raise ValueError("max_age_days must be a positive integer")
+
+    tasks_root = os.path.realpath(utils.task_dir())
+    now = time.time()
+    cutoff = now - max_age_days * _SECONDS_PER_DAY
+    protected = active_task_ids or set()
+    deleted_count = 0
+    deleted_size = 0
+    failed_count = 0
+
+    try:
+        entries = os.scandir(tasks_root)
+    except FileNotFoundError:
+        return VideoCacheCleanupResult()
+    except OSError as exc:
+        logger.warning(f"failed to scan tasks directory: {exc}")
+        return VideoCacheCleanupResult(failed_count=1)
+
+    with entries:
+        for entry in entries:
+            if entry.name.startswith(".") or entry.name in protected:
+                continue
+            try:
+                if not entry.is_dir(follow_symlinks=False):
+                    continue
+                stat_result = os.stat(entry.path, follow_symlinks=False)
+                if stat_result.st_mtime >= cutoff:
+                    continue
+                if os.path.realpath(os.path.dirname(entry.path)) != tasks_root:
+                    continue
+                dir_size = 0
+                for walk_root, _, filenames in os.walk(entry.path):
+                    for fname in filenames:
+                        try:
+                            dir_size += os.path.getsize(os.path.join(walk_root, fname))
+                        except OSError:
+                            pass
+                shutil.rmtree(entry.path)
+                deleted_count += 1
+                deleted_size += dir_size
+            except OSError as exc:
+                failed_count += 1
+                logger.warning(
+                    f"failed to delete expired task directory: task={entry.name}, error={exc}"
+                )
+
+    return VideoCacheCleanupResult(
+        deleted_count=deleted_count,
+        deleted_size=deleted_size,
+        failed_count=failed_count,
+    )

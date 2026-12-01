@@ -9,7 +9,7 @@ import tempfile
 import unicodedata
 from contextlib import contextmanager
 from contextvars import ContextVar
-from time import perf_counter
+from time import perf_counter, sleep
 from typing import List, Literal
 
 from loguru import logger
@@ -18,10 +18,51 @@ from openai.types.chat import ChatCompletion
 
 from app.config import config
 from app.models.llm_provider import DEFAULT_LLM_PROVIDER_ID, get_llm_provider
-from app.utils import utils
+from app.utils import url_security, utils
 from app.utils.request_logging import trace_sdk_call
 
 _max_retries = 5
+_ALLOWED_CLAUDE_CLI_BASENAMES = frozenset(
+    {"claude", "claude.exe", "claude.cmd", "claude.bat", "claude.sh"}
+)
+_NON_RETRYABLE_LLM_ERROR_MARKERS = (
+    "invalid api key",
+    "incorrect api key",
+    "api_key is not set",
+    "authentication failed",
+    "unauthorized",
+    "error code: 401",
+    "error code: 403",
+    "status code 401",
+    "status code 403",
+)
+
+
+def is_allowed_claude_cli_path(cli_path: str) -> bool:
+    """Restrict claude_code_cli_path to claude executables unless explicitly overridden."""
+    if os.getenv("MPT_ALLOW_CUSTOM_CLAUDE_CLI", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    ):
+        return True
+    cleaned = (cli_path or "").strip()
+    if not cleaned:
+        return True
+    basename = cleaned.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return basename in _ALLOWED_CLAUDE_CLI_BASENAMES
+
+
+def _is_non_retryable_llm_error(message: str) -> bool:
+    lowered = (message or "").lower()
+    return any(marker in lowered for marker in _NON_RETRYABLE_LLM_ERROR_MARKERS)
+
+
+def _sleep_before_retry(attempt_index: int) -> None:
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return
+    delay = min(0.5 * (2**attempt_index), 4.0)
+    sleep(delay)
 MIN_SCRIPT_PARAGRAPH_NUMBER = 1
 MAX_SCRIPT_PARAGRAPH_NUMBER = 10
 MAX_SCRIPT_PROMPT_LENGTH = 2000
@@ -409,6 +450,14 @@ def _generate_response(
             if not base_url:
                 base_url = config.get_default_ollama_base_url()
 
+        if base_url:
+            allow_private = True if llm_provider in {"ollama", "oneapi"} else None
+            url_security.validate_outbound_url(
+                base_url,
+                allow_private=allow_private,
+                resolve_dns=False,
+            )
+
         if adapter == "azure":
             api_version = runtime_app_config.get(
                 provider.config_key("api_version"), "2024-02-15-preview"
@@ -618,6 +667,11 @@ def _generate_response(
             # 而是以 headless 模式调用本机已登录的 claude CLI（`claude -p`），
             # 由 CLI 完成鉴权，脚本生成只消费它返回的文本。
             configured_cli = (extra_values.get("cli_path") or "").strip() or "claude"
+            if not is_allowed_claude_cli_path(configured_cli):
+                raise ValueError(
+                    f"{llm_provider}: disallowed claude CLI executable '{configured_cli}'; "
+                    "basename must be 'claude' (or set MPT_ALLOW_CUSTOM_CLAUDE_CLI=true)."
+                )
             cli_path = shutil.which(configured_cli)
             if not cli_path and os.path.isfile(configured_cli):
                 cli_path = configured_cli
@@ -1069,9 +1123,15 @@ def generate_script(
                 break
         except Exception as e:
             logger.error(f"failed to generate script: {e}")
+            if _is_non_retryable_llm_error(str(e)):
+                logger.warning(
+                    "aborting script retries after non-retryable authentication/config error"
+                )
+                break
 
         if i < _max_retries - 1:
             logger.warning(f"failed to generate video script, trying again... {i + 1}")
+            _sleep_before_retry(i)
     if not final_script:
         logger.error("failed to generate video script after retries")
     else:

@@ -331,9 +331,19 @@ def get_kokoro_voices(*, fallback: bool = True) -> list[str]:
                 api_key = config.kokoro.get("api_key", "")
                 if api_key:
                     headers["Authorization"] = f"Bearer {api_key}"
+                from app.utils import url_security
+
+                kokoro_voices_url = url_security.validate_outbound_url(
+                    f"{base_url}/audio/voices",
+                    allow_private=True,
+                )
                 response = trace_http_call(
-                    "GET", requests.get,
-                    f"{base_url}/audio/voices", headers=headers, timeout=5
+                    "GET",
+                    requests.get,
+                    kokoro_voices_url,
+                    headers=headers,
+                    timeout=5,
+                    allow_redirects=False,
                 )
                 if response.status_code == 200:
                     data = response.json()

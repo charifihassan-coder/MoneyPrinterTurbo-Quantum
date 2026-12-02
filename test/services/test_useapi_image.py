@@ -77,8 +77,13 @@ def test_all_documented_nano_banana_models_are_offered_with_free_default():
         "kling-omni-image-o1",
     ]
     assert useapi.DEFAULT_IMAGE_MODEL == "nano-banana-2-lite"
+    useapi_three_ratios = {
+        VideoAspect.portrait,
+        VideoAspect.landscape,
+        VideoAspect.square,
+    }
     for model in useapi.IMAGE_MODELS:
-        assert set(useapi.IMAGE_MODELS[model]["aspects"]) == set(VideoAspect)
+        assert set(useapi.IMAGE_MODELS[model]["aspects"]) == useapi_three_ratios
 
 
 def test_unknown_image_model_is_rejected_before_submission():

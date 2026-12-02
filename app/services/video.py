@@ -1292,13 +1292,13 @@ def combine_videos(
                 dir=output_dir or ".", prefix="temp-clip-", suffix=".mp4", delete=False
             ) as temporary_clip:
                 clip_file = temporary_clip.name
+            write_kwargs = {"codec": _get_configured_video_codec(), "logger": None, "fps": fps}
+            if threads and threads > 1:
+                write_kwargs["threads"] = threads
             _write_videofile_with_codec_fallback(
                 clip,
                 clip_file,
-                codec=_get_configured_video_codec(),
-                threads=threads or 2,
-                logger=None,
-                fps=fps,
+                **write_kwargs,
             )
 
             clip_duration_saved = frame_count / fps
@@ -2390,7 +2390,11 @@ def _is_cached_mp4_ready(path: str) -> bool:
 
 
 def render_image_zoom_video(
-    image_path: str, clip_duration: int = 5, image_motion: ImageMotion = ImageMotion.zoom
+    image_path: str,
+    clip_duration: int = 5,
+    image_motion: ImageMotion = ImageMotion.zoom,
+    *,
+    reuse_cached: bool = False,
 ) -> str:
     """
     将单张图片渲染为静止或缓慢运镜的 mp4 片段，返回输出文件路径。
@@ -2401,7 +2405,7 @@ def render_image_zoom_video(
     temp_path = ""
     try:
         # Compute deterministic cache identity before rendering so repeat runs
-        # reuse already-rendered real MP4 clips immediately.
+        # can reuse already-rendered real MP4 clips immediately when requested.
         source_digest = hashlib.sha256(os.fsencode(os.path.abspath(image_path)))
         source_frame = clip.get_frame(0)
         source_digest.update(str(source_frame.shape).encode())
@@ -2415,7 +2419,7 @@ def render_image_zoom_video(
             os.path.dirname(image_path),
             f"{source_identity}.{motion.value}{motion_tag}-{duration_identity}.mp4",
         )
-        if _is_cached_mp4_ready(video_file):
+        if reuse_cached and _is_cached_mp4_ready(video_file):
             return video_file
 
         image_clip = (

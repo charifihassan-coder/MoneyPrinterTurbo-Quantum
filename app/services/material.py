@@ -1304,19 +1304,18 @@ def _is_valid_video_file(video_path: str) -> bool:
                 )
 
 
-def _cache_validation_stamp_path(video_path: str) -> str:
-    directory, filename = os.path.split(video_path)
-    return os.path.join(directory, f".{filename}.validated")
+_VALIDATED_VIDEO_CACHE_LOCK = threading.Lock()
+_VALIDATED_VIDEO_CACHE: dict[str, tuple[int, int]] = {}
+_VALIDATED_VIDEO_CACHE_MAX = 4096
 
 
 def _has_matching_validation_stamp(video_path: str, cached_stat: os.stat_result) -> bool:
-    stamp_path = _cache_validation_stamp_path(video_path)
-    try:
-        with open(stamp_path, "r", encoding="utf-8") as fh:
-            stamp = fh.read().strip()
-        expected = f"{cached_stat.st_size}:{cached_stat.st_mtime_ns}"
-        if stamp != expected:
+    key = os.path.abspath(video_path)
+    expected = (cached_stat.st_size, cached_stat.st_mtime_ns)
+    with _VALIDATED_VIDEO_CACHE_LOCK:
+        if _VALIDATED_VIDEO_CACHE.get(key) != expected:
             return False
+    try:
         with open(video_path, "rb") as vf:
             header = vf.read(32)
         return b"ftyp" in header
@@ -1327,9 +1326,11 @@ def _has_matching_validation_stamp(video_path: str, cached_stat: os.stat_result)
 def _write_validation_stamp(video_path: str) -> None:
     try:
         st = os.stat(video_path)
-        stamp_path = _cache_validation_stamp_path(video_path)
-        with open(stamp_path, "w", encoding="utf-8") as fh:
-            fh.write(f"{st.st_size}:{st.st_mtime_ns}")
+        key = os.path.abspath(video_path)
+        with _VALIDATED_VIDEO_CACHE_LOCK:
+            if len(_VALIDATED_VIDEO_CACHE) >= _VALIDATED_VIDEO_CACHE_MAX:
+                _VALIDATED_VIDEO_CACHE.clear()
+            _VALIDATED_VIDEO_CACHE[key] = (st.st_size, st.st_mtime_ns)
     except OSError:
         pass
 
@@ -2067,7 +2068,7 @@ def _render_openai_image_video(
     """
     try:
         return video.render_image_zoom_video(
-            image_path, clip_duration, image_motion=image_motion
+            image_path, clip_duration, image_motion=image_motion, reuse_cached=True
         )
     except Exception as e:
         logger.error(

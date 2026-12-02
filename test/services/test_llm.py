@@ -1030,7 +1030,9 @@ class TestLiteLLMProvider(unittest.TestCase):
                         },
                     )
                     api_key_line = next(
-                        line for line in tips.splitlines() if "**API Key**" in line
+                        line
+                        for line in tips.splitlines()
+                        if "**API Key**" in line or "**Clé API**" in line
                     )
                     self.assertIn("](", api_key_line, provider.provider_id)
                     self.assertIn(

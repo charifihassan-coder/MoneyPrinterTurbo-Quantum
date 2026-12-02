@@ -145,12 +145,15 @@ class TestBlurPadAndKenBurns(unittest.TestCase):
             self.assertTrue(os.path.isfile(first))
             self.assertGreater(os.path.getsize(first), 1024)
 
-            # Second call with same inputs must hit the MP4 cache without re-encoding.
+            # Second call with same inputs and reuse_cached=True must hit the MP4 cache without re-encoding.
             with patch.object(
                 vd, "_write_videofile_with_codec_fallback", side_effect=AssertionError("should hit cache")
             ):
                 second = vd.render_image_zoom_video(
-                    img_path, clip_duration=1, image_motion=ImageMotion.pan_left
+                    img_path,
+                    clip_duration=1,
+                    image_motion=ImageMotion.pan_left,
+                    reuse_cached=True,
                 )
             self.assertEqual(first, second)
 

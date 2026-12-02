@@ -85,9 +85,9 @@ def test_failed_script_generation_shows_an_error_and_keeps_the_user_text():
 
     assert [str(item.value) for item in app.error] == [SCRIPT_FAILED]
     assert _user_text(app) == USER_TEXT
-    # generate_script() retries the script; no keywords are requested for a
-    # script that was not generated.
-    assert len(prompts) == llm._max_retries
+    # generate_script() fails fast on non-retryable 401 invalid_api_key errors;
+    # no keywords are requested for a script that was not generated.
+    assert len(prompts) == 1
     assert not any(_is_terms_prompt(prompt) for prompt in prompts)
 
 

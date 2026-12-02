@@ -40,7 +40,7 @@ def test_http_rejects_null_aspect_before_a_task_is_created():
 
     assert response.status_code == 400
     assert response.json()["message"] == (
-        "body.video_aspect: Input should be '16:9', '9:16' or '1:1'"
+        "body.video_aspect: Input should be '16:9', '9:16', '1:1' or '4:5'"
     )
     add_task.assert_not_called()
     assert task_ids == []

@@ -300,7 +300,9 @@ def test_parallel_real_downloads_publish_activity_from_worker_threads(isolated_j
     base = f"http://127.0.0.1:{server.server_port}"
     isolated_jobs.update_task("parallel")
     try:
-        with patch.dict(config.app, {"material_concurrency":2}):
+        with patch.dict(
+            config.app, {"material_concurrency": 2, "allow_private_urls": True}
+        ):
             with progress.task_scope("parallel"):
                 progress.stage("materials")
                 result = material._download_materials_in_parallel(

@@ -27,8 +27,12 @@ def test_voice_list_supports_old_and_new_servers(monkeypatch, kokoro_config, pay
     get = Mock(return_value=SimpleNamespace(status_code=200, json=lambda: payload))
     monkeypatch.setattr(voice.requests, "get", get)
     assert voice.get_kokoro_voices() == ["kokoro:af_heart", "kokoro:zf_xiaobei"]
-    get.assert_called_once_with("http://localhost:8880/v1/audio/voices",
-                                headers={"Authorization": "Bearer test-key"}, timeout=5)
+    get.assert_called_once_with(
+        "http://localhost:8880/v1/audio/voices",
+        headers={"Authorization": "Bearer test-key"},
+        timeout=5,
+        allow_redirects=False,
+    )
 
 
 @pytest.mark.parametrize("entries, expected", [

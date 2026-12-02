@@ -399,7 +399,7 @@ def test_kling_clip_is_downloaded_by_the_material_service():
     "model", [name for name, spec in useapi.MODELS.items() if spec["service"] == useapi.KLING]
 )
 def test_every_kling_model_takes_all_three_mpt_ratios(model):
-    for aspect in VideoAspect:
+    for aspect in (VideoAspect.portrait, VideoAspect.landscape, VideoAspect.square):
         assert useapi.check_aspect(model, aspect) == aspect
 
 

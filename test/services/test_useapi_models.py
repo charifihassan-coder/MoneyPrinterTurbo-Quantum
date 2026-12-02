@@ -13,7 +13,7 @@ from app.services import useapi
 
 
 TOKEN = "user:1234-useapi-test-token"
-ALL_RATIOS = set(VideoAspect)
+ALL_RATIOS = {VideoAspect.portrait, VideoAspect.landscape, VideoAspect.square}
 NO_SQUARE = {VideoAspect.portrait, VideoAspect.landscape}
 
 # (model, allowed durations, ratios) as documented on useapi.net.

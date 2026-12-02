@@ -28,7 +28,13 @@ def test_social_metadata_accepts_error_text_inside_successful_provider_json():
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        settings = {"llm_provider": "openai", "openai_api_key": "fixture-key", "openai_model_name": "fixture", "openai_base_url": f"http://127.0.0.1:{server.server_port}/v1"}
+        settings = {
+            "llm_provider": "openai",
+            "openai_api_key": "fixture-key",
+            "openai_model_name": "fixture",
+            "openai_base_url": f"http://127.0.0.1:{server.server_port}/v1",
+            "allow_private_urls": True,
+        }
         with patch.object(config, "app", settings):
             actual = llm.generate_social_metadata(video_subject="Storage tips", platform="youtube_shorts")
         assert actual == metadata

@@ -10,12 +10,17 @@ Provides:
 
 from __future__ import annotations
 
+import csv
+import io
+import json
+import os
 import secrets
 from typing import Any
 
 import streamlit as st
 
 from app.config import config
+from app.services import accounts as account_service
 from webui import presets, preview
 
 _STRINGS: dict[str, dict[str, str]] = {
@@ -69,6 +74,35 @@ _STRINGS: dict[str, dict[str, str]] = {
         "pos_reels_safe": "Zone sûre Reels",
         "pos_shorts_safe": "Zone sûre Shorts",
         "display_karaoke": "Karaoke (mot actif en surbrillance)",
+        "accounts_expander": "Comptes locaux & Création auto",
+        "accounts_tab_auto": "⚡ Création auto en lot",
+        "accounts_tab_single": "➕ Créer un compte",
+        "accounts_tab_manage": "🗂️ Gérer les comptes ({count})",
+        "accounts_prefix": "Préfixe d'identifiant",
+        "accounts_count": "Nombre de comptes",
+        "accounts_role": "Rôle",
+        "accounts_email_domain": "Domaine email (optionnel)",
+        "accounts_auto_btn": "Créer automatiquement",
+        "accounts_created_ok": "{count} compte(s) créé(s) avec succès ! Enregistrez ces identifiants maintenant (affichés une seule fois).",
+        "accounts_download_json": "Télécharger identifiants (JSON)",
+        "accounts_download_csv": "Télécharger identifiants (CSV)",
+        "accounts_username": "Nom d'utilisateur",
+        "accounts_email": "Email (optionnel)",
+        "accounts_password_opt": "Mot de passe (vide = généré automatiquement)",
+        "accounts_create_btn": "Créer le compte",
+        "accounts_none": "Aucun compte local pour le moment. Utilisez l'onglet « Création auto » pour en générer.",
+        "accounts_rotate_key": "Nouvelle clé API",
+        "accounts_rotated_ok": "Nouvelle clé API générée pour « {user} » (affichée une seule fois) :",
+        "accounts_disable": "Désactiver",
+        "accounts_enable": "Activer",
+        "accounts_delete": "Supprimer",
+        "accounts_require_login": "Exiger une connexion par compte local sur le WebUI",
+        "accounts_login_user": "Nom d'utilisateur ou email",
+        "accounts_login_pass": "Mot de passe du compte",
+        "accounts_login_btn": "Se connecter",
+        "accounts_login_err": "Identifiant ou mot de passe invalide.",
+        "accounts_signed_in_as": "Connecté en tant que **{user}** ({role})",
+        "accounts_sign_out": "Déconnexion",
     },
     "en": {
         "auth_title": "Protected Workspace — MoneyPrinterTurbo",
@@ -120,6 +154,35 @@ _STRINGS: dict[str, dict[str, str]] = {
         "pos_reels_safe": "Reels Safe Zone",
         "pos_shorts_safe": "Shorts Safe Zone",
         "display_karaoke": "Karaoke (Active-Word Highlight)",
+        "accounts_expander": "Local Accounts & Auto-Provisioning",
+        "accounts_tab_auto": "⚡ Auto-Create Batch",
+        "accounts_tab_single": "➕ Create Single Account",
+        "accounts_tab_manage": "🗂️ Manage Accounts ({count})",
+        "accounts_prefix": "Username prefix",
+        "accounts_count": "Number of accounts",
+        "accounts_role": "Role",
+        "accounts_email_domain": "Email domain (optional)",
+        "accounts_auto_btn": "Auto-Create Accounts",
+        "accounts_created_ok": "Created {count} account(s)! Save these credentials now (shown once only).",
+        "accounts_download_json": "Download Credentials (JSON)",
+        "accounts_download_csv": "Download Credentials (CSV)",
+        "accounts_username": "Username",
+        "accounts_email": "Email (optional)",
+        "accounts_password_opt": "Password (blank = auto-generate)",
+        "accounts_create_btn": "Create Account",
+        "accounts_none": "No local accounts yet. Use the Auto-Create tab to provision accounts.",
+        "accounts_rotate_key": "Rotate API Key",
+        "accounts_rotated_ok": "Rotated API key for “{user}” (shown once only):",
+        "accounts_disable": "Disable",
+        "accounts_enable": "Enable",
+        "accounts_delete": "Delete",
+        "accounts_require_login": "Require local account login for WebUI",
+        "accounts_login_user": "Username or email",
+        "accounts_login_pass": "Account password",
+        "accounts_login_btn": "Sign In",
+        "accounts_login_err": "Invalid username or password.",
+        "accounts_signed_in_as": "Signed in as **{user}** ({role})",
+        "accounts_sign_out": "Sign Out",
     },
     "zh": {
         "auth_title": "受保护的工作台 — MoneyPrinterTurbo",
@@ -171,6 +234,35 @@ _STRINGS: dict[str, dict[str, str]] = {
         "pos_reels_safe": "Reels 安全区",
         "pos_shorts_safe": "Shorts 安全区",
         "display_karaoke": "卡拉 OK（当前词高亮）",
+        "accounts_expander": "本地账号与自动批量创建",
+        "accounts_tab_auto": "⚡ 自动批量创建",
+        "accounts_tab_single": "➕ 创建单个账号",
+        "accounts_tab_manage": "🗂️ 管理账号 ({count})",
+        "accounts_prefix": "用户名前缀",
+        "accounts_count": "账号数量",
+        "accounts_role": "角色",
+        "accounts_email_domain": "邮箱域名（可选）",
+        "accounts_auto_btn": "自动创建账号",
+        "accounts_created_ok": "已成功创建 {count} 个账号！请立即保存以下凭据（仅显示一次）。",
+        "accounts_download_json": "下载凭据 (JSON)",
+        "accounts_download_csv": "下载凭据 (CSV)",
+        "accounts_username": "用户名",
+        "accounts_email": "邮箱（可选）",
+        "accounts_password_opt": "密码（留空则自动生成强密码）",
+        "accounts_create_btn": "创建账号",
+        "accounts_none": "暂无本地账号，可在「自动批量创建」中快速生成。",
+        "accounts_rotate_key": "轮换 API 密钥",
+        "accounts_rotated_ok": "已为「{user}」生成新 API 密钥（仅显示一次）：",
+        "accounts_disable": "停用",
+        "accounts_enable": "启用",
+        "accounts_delete": "删除",
+        "accounts_require_login": "启用 WebUI 本地账号登录保护",
+        "accounts_login_user": "用户名或邮箱",
+        "accounts_login_pass": "账号密码",
+        "accounts_login_btn": "登录",
+        "accounts_login_err": "用户名或密码无效。",
+        "accounts_signed_in_as": "当前账号：**{user}** ({role})",
+        "accounts_sign_out": "退出登录",
     },
 }
 
@@ -186,18 +278,54 @@ def t(ui_language: str, key: str, **kwargs: Any) -> str:
     return template.format(**kwargs) if kwargs else template
 
 
-def render_webui_auth_gate(ui_language: str) -> bool:
-    """Enforce optional WebUI password protection when ``ui.access_password`` is set.
+def _accounts_auth_is_enabled() -> bool:
+    env_flag = os.getenv("MPT_ACCOUNTS_AUTH")
+    if env_flag is not None:
+        return env_flag.strip().lower() in {"1", "true", "yes", "on"}
+    return bool(config.ui.get("accounts_auth_enabled", False))
 
-    Returns True when access is granted; otherwise renders a login box and calls ``st.stop()``.
+
+def render_webui_auth_gate(ui_language: str) -> bool:
+    """Enforce optional WebUI protection via workspace password and/or local SQLite accounts.
+
+    Returns True when access is granted; otherwise renders a login form and calls ``st.stop()``.
     """
     configured_pw = str(config.ui.get("access_password", "") or "").strip()
-    if not configured_pw:
+    accounts_auth = _accounts_auth_is_enabled() and (
+        account_service.get_account_store().count_accounts(active_only=True) > 0
+    )
+    if not configured_pw and not accounts_auth:
         return True
     if st.session_state.get("mpt_webui_authenticated") is True:
         return True
 
     st.subheader(t(ui_language, "auth_title"))
+
+    if accounts_auth and not configured_pw:
+        username = st.text_input(
+            t(ui_language, "accounts_login_user"),
+            key="mpt_webui_account_user_input",
+        )
+        password = st.text_input(
+            t(ui_language, "accounts_login_pass"),
+            type="password",
+            key="mpt_webui_account_pass_input",
+        )
+        if st.button(
+            t(ui_language, "accounts_login_btn"),
+            type="primary",
+            key="mpt_webui_account_login_btn",
+        ):
+            record = account_service.get_account_store().authenticate(username, password)
+            if record is not None:
+                st.session_state["mpt_webui_authenticated"] = True
+                st.session_state["mpt_webui_account"] = record.to_dict()
+                st.rerun()
+            else:
+                st.error(t(ui_language, "accounts_login_err"))
+        st.stop()
+        return False
+
     entered = st.text_input(
         t(ui_language, "auth_prompt"),
         type="password",
@@ -209,8 +337,253 @@ def render_webui_auth_gate(ui_language: str) -> bool:
             st.rerun()
         else:
             st.error(t(ui_language, "auth_error"))
+
+    if accounts_auth:
+        st.divider()
+        username = st.text_input(
+            t(ui_language, "accounts_login_user"),
+            key="mpt_webui_account_user_input",
+        )
+        password = st.text_input(
+            t(ui_language, "accounts_login_pass"),
+            type="password",
+            key="mpt_webui_account_pass_input",
+        )
+        if st.button(
+            t(ui_language, "accounts_login_btn"),
+            key="mpt_webui_account_login_btn",
+        ):
+            record = account_service.get_account_store().authenticate(username, password)
+            if record is not None:
+                st.session_state["mpt_webui_authenticated"] = True
+                st.session_state["mpt_webui_account"] = record.to_dict()
+                st.rerun()
+            else:
+                st.error(t(ui_language, "accounts_login_err"))
+
     st.stop()
     return False
+
+
+def _credentials_to_csv(rows: list[dict[str, Any]]) -> str:
+    buf = io.StringIO()
+    fields = ["account_id", "username", "email", "role", "password", "api_key", "workspace_dir"]
+    writer = csv.DictWriter(buf, fieldnames=fields, extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(row)
+    return buf.getvalue()
+
+
+def render_accounts_panel(ui_language: str, set_runtime_config) -> None:
+    """Render collapsible Local Accounts & Auto-Provisioning panel inside WebUI."""
+    store = account_service.get_account_store()
+    existing = store.list_accounts(include_inactive=True)
+
+    current_user = st.session_state.get("mpt_webui_account")
+    if isinstance(current_user, dict) and current_user.get("username"):
+        bar_c1, bar_c2 = st.columns([6, 1])
+        bar_c1.caption(
+            "👤 "
+            + t(
+                ui_language,
+                "accounts_signed_in_as",
+                user=current_user["username"],
+                role=current_user.get("role", "creator"),
+            )
+        )
+        if bar_c2.button(
+            t(ui_language, "accounts_sign_out"),
+            key="acct_sign_out_btn",
+            width="stretch",
+        ):
+            st.session_state["mpt_webui_authenticated"] = False
+            st.session_state.pop("mpt_webui_account", None)
+            st.rerun()
+
+    with st.expander(f"👥 {t(ui_language, 'accounts_expander')}", expanded=False):
+        tab_auto, tab_single, tab_manage = st.tabs(
+            [
+                t(ui_language, "accounts_tab_auto"),
+                t(ui_language, "accounts_tab_single"),
+                t(ui_language, "accounts_tab_manage", count=len(existing)),
+            ]
+        )
+
+        with tab_auto:
+            c1, c2, c3, c4 = st.columns([2, 1, 1.2, 2])
+            prefix = c1.text_input(
+                t(ui_language, "accounts_prefix"),
+                value="creator",
+                key="acct_auto_prefix",
+            )
+            count = int(
+                c2.number_input(
+                    t(ui_language, "accounts_count"),
+                    min_value=1,
+                    max_value=20,
+                    value=3,
+                    step=1,
+                    key="acct_auto_count",
+                )
+            )
+            role = c3.selectbox(
+                t(ui_language, "accounts_role"),
+                options=["creator", "admin", "viewer"],
+                key="acct_auto_role",
+            )
+            email_domain = c4.text_input(
+                t(ui_language, "accounts_email_domain"),
+                placeholder="studio.local",
+                key="acct_auto_email_domain",
+            )
+
+            if st.button(
+                f"⚡ {t(ui_language, 'accounts_auto_btn')}",
+                type="primary",
+                key="acct_auto_create_btn",
+            ):
+                try:
+                    created = store.auto_create_accounts(
+                        count=count,
+                        prefix=prefix,
+                        role=role,
+                        email_domain=email_domain,
+                    )
+                    st.session_state["acct_last_created_bundle"] = created
+                    st.toast(t(ui_language, "accounts_created_ok", count=len(created)))
+                    st.rerun()
+                except ValueError as exc:
+                    st.error(str(exc))
+
+            last_bundle = st.session_state.get("acct_last_created_bundle")
+            if isinstance(last_bundle, list) and last_bundle:
+                st.success(t(ui_language, "accounts_created_ok", count=len(last_bundle)))
+                st.dataframe(
+                    [
+                        {
+                            "username": row["username"],
+                            "role": row["role"],
+                            "email": row.get("email", ""),
+                            "password": row["password"],
+                            "api_key": row["api_key"],
+                        }
+                        for row in last_bundle
+                    ],
+                    hide_index=True,
+                )
+                dl1, dl2 = st.columns(2)
+                dl1.download_button(
+                    t(ui_language, "accounts_download_json"),
+                    data=json.dumps(last_bundle, ensure_ascii=False, indent=2),
+                    file_name="mpt-accounts-credentials.json",
+                    mime="application/json",
+                    key="acct_dl_json_btn",
+                    width="stretch",
+                )
+                dl2.download_button(
+                    t(ui_language, "accounts_download_csv"),
+                    data=_credentials_to_csv(last_bundle),
+                    file_name="mpt-accounts-credentials.csv",
+                    mime="text/csv",
+                    key="acct_dl_csv_btn",
+                    width="stretch",
+                )
+
+        with tab_single:
+            s1, s2 = st.columns(2)
+            new_user = s1.text_input(
+                t(ui_language, "accounts_username"),
+                placeholder="alice.studio",
+                key="acct_single_username",
+            )
+            new_email = s2.text_input(
+                t(ui_language, "accounts_email"),
+                placeholder="alice@studio.local",
+                key="acct_single_email",
+            )
+            s3, s4 = st.columns(2)
+            new_pass = s3.text_input(
+                t(ui_language, "accounts_password_opt"),
+                type="password",
+                key="acct_single_password",
+            )
+            new_role = s4.selectbox(
+                t(ui_language, "accounts_role"),
+                options=["creator", "admin", "viewer"],
+                key="acct_single_role",
+            )
+            if st.button(
+                t(ui_language, "accounts_create_btn"),
+                key="acct_single_create_btn",
+                disabled=not (new_user or "").strip(),
+            ):
+                try:
+                    record, creds = store.create_account(
+                        new_user,
+                        password=new_pass or None,
+                        email=new_email,
+                        role=new_role,
+                    )
+                    st.session_state["acct_last_created_bundle"] = [
+                        {**record.to_dict(), **creds}
+                    ]
+                    st.toast(t(ui_language, "accounts_created_ok", count=1))
+                    st.rerun()
+                except ValueError as exc:
+                    st.error(str(exc))
+
+        with tab_manage:
+            rotated = st.session_state.pop("acct_last_rotated_key", None)
+            if isinstance(rotated, tuple) and len(rotated) == 2:
+                st.info(t(ui_language, "accounts_rotated_ok", user=rotated[0]))
+                st.code(rotated[1], language="text")
+
+            active_count = sum(1 for r in existing if r.is_active)
+            saved_auth_toggle = bool(config.ui.get("accounts_auth_enabled", False))
+            require_login = st.checkbox(
+                t(ui_language, "accounts_require_login"),
+                value=saved_auth_toggle and active_count > 0,
+                disabled=active_count == 0,
+                key="acct_require_login_cb",
+            )
+            set_runtime_config("ui", "accounts_auth_enabled", bool(require_login))
+
+            if not existing:
+                st.info(t(ui_language, "accounts_none"))
+            else:
+                for rec in existing[:30]:
+                    rc1, rc2, rc3, rc4, rc5 = st.columns([2.2, 1.0, 1.6, 1.2, 1.0])
+                    badge = "🟢" if rec.is_active else "⚪"
+                    rc1.write(f"{badge} **{rec.username}** ({rec.role})")
+                    rc2.code(f"{rec.api_key_prefix}…", language="text")
+                    if rc3.button(
+                        t(ui_language, "accounts_rotate_key"),
+                        key=f"acct_rot_{rec.account_id}",
+                        width="stretch",
+                    ):
+                        _, new_k = store.rotate_api_key(rec.account_id)
+                        st.session_state["acct_last_rotated_key"] = (rec.username, new_k)
+                        st.rerun()
+                    toggle_label = (
+                        t(ui_language, "accounts_disable")
+                        if rec.is_active
+                        else t(ui_language, "accounts_enable")
+                    )
+                    if rc4.button(
+                        toggle_label,
+                        key=f"acct_tog_{rec.account_id}",
+                        width="stretch",
+                    ):
+                        store.set_active(rec.account_id, not rec.is_active)
+                        st.rerun()
+                    if rc5.button(
+                        t(ui_language, "accounts_delete"),
+                        key=f"acct_del_{rec.account_id}",
+                        width="stretch",
+                    ):
+                        store.delete_account(rec.account_id)
+                        st.rerun()
 
 
 def _apply_preset_settings(

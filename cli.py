@@ -858,7 +858,75 @@ Batch manifests:
         default=None,
         help="optional HTTP(S) webhook URL notified on task completion or failure",
     )
+
+    accounts_group = parser.add_argument_group("local accounts")
+    accounts_group.add_argument(
+        "--auto-create-accounts",
+        type=_positive_int,
+        default=None,
+        metavar="COUNT",
+        help="automatically provision COUNT local accounts with generated passwords & API keys",
+    )
+    accounts_group.add_argument(
+        "--account-prefix",
+        default="creator",
+        help="username prefix for --auto-create-accounts",
+    )
+    accounts_group.add_argument(
+        "--account-role",
+        choices=("admin", "creator", "viewer"),
+        default="creator",
+        help="role assigned to created local account(s)",
+    )
+    accounts_group.add_argument(
+        "--account-email-domain",
+        default="",
+        help="optional email domain appended to auto-created usernames (e.g. studio.local)",
+    )
+    accounts_group.add_argument(
+        "--accounts-export",
+        default=None,
+        metavar="PATH",
+        help="optional .json or .csv file path (chmod 600) to save generated account credentials",
+    )
+    accounts_group.add_argument(
+        "--create-account",
+        default=None,
+        metavar="USERNAME",
+        help="create a single named local account (password auto-generated if --account-password omitted)",
+    )
+    accounts_group.add_argument(
+        "--account-password",
+        default=None,
+        help="explicit password for --create-account (omit to auto-generate a strong password)",
+    )
+    accounts_group.add_argument(
+        "--account-email",
+        default="",
+        help="optional email for --create-account",
+    )
+    accounts_group.add_argument(
+        "--list-accounts",
+        action="store_true",
+        default=False,
+        help="list all local MoneyPrinterTurbo accounts as JSON (no secrets)",
+    )
+    accounts_group.add_argument(
+        "--rotate-account-key",
+        default=None,
+        metavar="USERNAME_OR_ID",
+        help="rotate the dedicated API key for a local account and print the new key",
+    )
+    accounts_group.add_argument(
+        "--delete-account",
+        default=None,
+        metavar="USERNAME_OR_ID",
+        help="delete a local MoneyPrinterTurbo account",
+    )
     args = parser.parse_args(argv)
+
+    if _is_account_command(args):
+        return args
 
     if (
         not args.batch_file
@@ -2131,6 +2199,112 @@ def _run_batch_tasks(args: argparse.Namespace, tasks: list[VideoParams]) -> int:
     return 1 if failed_count else 0
 
 
+def _is_account_command(args: argparse.Namespace) -> bool:
+    return any(
+        (
+            getattr(args, "auto_create_accounts", None) is not None,
+            bool(getattr(args, "create_account", None)),
+            bool(getattr(args, "list_accounts", False)),
+            bool(getattr(args, "rotate_account_key", None)),
+            bool(getattr(args, "delete_account", None)),
+        )
+    )
+
+
+def _export_account_credentials(export_path: str, rows: list[dict[str, Any]]) -> None:
+    abs_path = os.path.abspath(export_path)
+    parent = os.path.dirname(abs_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    if abs_path.lower().endswith(".csv"):
+        fields = [
+            "account_id",
+            "username",
+            "email",
+            "role",
+            "password",
+            "api_key",
+            "workspace_dir",
+        ]
+        with open(abs_path, "w", encoding="utf-8", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
+            writer.writeheader()
+            for row in rows:
+                writer.writerow(row)
+    else:
+        with open(abs_path, "w", encoding="utf-8") as fh:
+            json.dump(rows, fh, ensure_ascii=False, indent=2)
+    if os.name != "nt":
+        try:
+            os.chmod(abs_path, 0o600)
+        except OSError:
+            pass
+
+
+def _run_account_command(args: argparse.Namespace) -> int:
+    from app.services import accounts as account_service
+
+    store = account_service.get_account_store()
+    try:
+        if args.auto_create_accounts is not None:
+            created = store.auto_create_accounts(
+                count=args.auto_create_accounts,
+                prefix=args.account_prefix,
+                role=args.account_role,
+                email_domain=args.account_email_domain,
+            )
+            if args.accounts_export:
+                _export_account_credentials(args.accounts_export, created)
+            print(
+                json.dumps(
+                    {
+                        "created_count": len(created),
+                        "exported_to": os.path.abspath(args.accounts_export)
+                        if args.accounts_export
+                        else None,
+                        "accounts": created,
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            return 0
+
+        if args.create_account:
+            record, creds = store.create_account(
+                args.create_account,
+                password=args.account_password,
+                email=args.account_email,
+                role=args.account_role,
+            )
+            bundle = {**record.to_dict(), **creds}
+            if args.accounts_export:
+                _export_account_credentials(args.accounts_export, [bundle])
+            print(json.dumps({"account": record.to_dict(), "credentials": creds}, ensure_ascii=False))
+            return 0
+
+        if args.rotate_account_key:
+            record, new_key = store.rotate_api_key(args.rotate_account_key)
+            print(json.dumps({"account": record.to_dict(), "api_key": new_key}, ensure_ascii=False))
+            return 0
+
+        if args.delete_account:
+            deleted = store.delete_account(args.delete_account)
+            print(json.dumps({"deleted": deleted, "target": args.delete_account}, ensure_ascii=False))
+            return 0 if deleted else 1
+
+        records = store.list_accounts(include_inactive=True)
+        print(
+            json.dumps(
+                {"total": len(records), "accounts": [r.to_dict() for r in records]},
+                ensure_ascii=False,
+            )
+        )
+        return 0
+    except (ValueError, KeyError, OSError) as exc:
+        logger.error(f"account command failed: {exc}")
+        return 2
+
+
 def run_cli(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     import app.config  # noqa: F401 -- 初始化配置及进程日志设置。
@@ -2139,6 +2313,8 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
     # 配置模块默认把终端日志发往 stdout。CLI 的 stdout 是机器可读 JSON，
     # 必须在素材预处理等步骤开始前切到 stderr，帮助和参数错误仍保持延迟导入。
     configure_terminal_logger(sys.stderr, level=get_logging_options()[0], colorize=False)
+    if _is_account_command(args):
+        return _run_account_command(args)
     if args.batch_file:
         try:
             tasks = _build_batch_tasks(args)

@@ -9931,6 +9931,7 @@ def _render_application():
 
     ui_language = st.session_state.get("ui_language", "en")
     pro_ui.render_preset_bar(ui_language, _set_runtime_config)
+    pro_ui.render_accounts_panel(ui_language, _set_runtime_config)
 
     with st.container(key="main_settings_grid"):
         panel = st.columns(4)

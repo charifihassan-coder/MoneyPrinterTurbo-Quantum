@@ -29,6 +29,7 @@ _LLM_RATE_LIMITED_PATHS = frozenset(
     {"/api/v1/scripts", "/api/v1/terms", "/api/v1/social-metadata"}
 )
 _UPLOAD_RATE_LIMITED_PATHS = frozenset({"/api/v1/musics", "/api/v1/video_materials"})
+_AUTH_RATE_LIMITED_PATHS = frozenset({"/api/v1/accounts/login", "/api/v1/accounts/auto"})
 
 
 class _TokenBucketRateLimiter:
@@ -110,6 +111,9 @@ def _resolve_rate_limit_bucket(request: Request) -> tuple[str, int] | None:
     if request.method == "POST" and path in _UPLOAD_RATE_LIMITED_PATHS:
         rpm = int(config.app.get("rate_limit_upload_rpm", 30))
         return ("upload", rpm)
+    if request.method == "POST" and path in _AUTH_RATE_LIMITED_PATHS:
+        rpm = int(config.app.get("rate_limit_auth_rpm", 30))
+        return ("auth", rpm)
     rpm = int(config.app.get("rate_limit_rpm", 120))
     return ("api", rpm)
 

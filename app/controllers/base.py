@@ -56,12 +56,13 @@ def verify_token(
     """
 
     configured_key = config.app.get("api_key", "")
-    if configured_key in (None, ""):
+    accounts_auth_required = bool(config.app.get("accounts_auth_required", False))
+    if configured_key in (None, "") and not accounts_auth_required:
         return None
 
     # 配置项必须是字符串。这里拒绝列表、数字等错误类型，避免字符串隐式
     # 转换产生难以发现的认证行为；错误信息也不包含实际 Key。
-    if not isinstance(configured_key, str):
+    if configured_key not in (None, "") and not isinstance(configured_key, str):
         raise HttpException(
             task_id=get_task_id(request),
             status_code=500,
@@ -86,13 +87,40 @@ def verify_token(
     # 可以发送 Latin-1 字符触发 TypeError。统一编码为 UTF-8 bytes 后既保留
     # 恒定时间比较，也支持 TOML 中合法的 Unicode Key。
     token = token_values[0]
-    if not secrets.compare_digest(
+    if isinstance(configured_key, str) and configured_key and secrets.compare_digest(
         token.encode("utf-8"), configured_key.encode("utf-8")
     ):
+        state = getattr(request, "state", None)
+        if state is not None:
+            state.auth_account = {"role": "admin", "source": "master_key"}
+        return None
+
+    if token.startswith("mpt_"):
+        from app.services import accounts as account_service
+
+        account = account_service.get_account_store().verify_api_key(token)
+        if account is not None:
+            state = getattr(request, "state", None)
+            if state is not None:
+                state.auth_account = {**account.to_dict(), "source": "account_key"}
+            return None
+
+    raise HttpException(
+        task_id=get_task_id(request),
+        status_code=401,
+        message="invalid API key",
+    )
+
+
+def require_admin(request: Request) -> None:
+    """Reject non-admin account API keys when API authentication is active."""
+    state = getattr(request, "state", None)
+    auth_account = getattr(state, "auth_account", None) if state is not None else None
+    if auth_account is None:
+        return
+    if auth_account.get("role") != "admin":
         raise HttpException(
             task_id=get_task_id(request),
-            status_code=401,
-            message="invalid API key",
+            status_code=403,
+            message="admin role required",
         )
-
-    return None

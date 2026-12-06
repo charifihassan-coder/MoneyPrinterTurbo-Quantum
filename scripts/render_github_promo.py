@@ -11,6 +11,7 @@ Usage:
 
 from __future__ import annotations
 
+import argparse
 import math
 import os
 import subprocess
@@ -68,6 +69,11 @@ FONT_MONO = (
 BGM_PATH = str(ROOT_DIR / "resource" / "songs" / "output019.mp3")
 
 _FONT_CACHE: dict[tuple[str, int], ImageFont.FreeTypeFont] = {}
+LANG = "fr"
+
+
+def _l(fr: str, en: str) -> str:
+    return en if LANG == "en" else fr
 
 
 def get_font(path: str, size: int) -> ImageFont.FreeTypeFont:
@@ -227,13 +233,13 @@ def draw_global_chrome(
     draw.ellipse([72, 46, 86, 60], fill=(*dot_col, 240))
     draw.text(
         (100, 38),
-        "MoneyPrinterTurbo PRO",
+        _l("MoneyPrinterTurbo PRO", "MoneyPrinterTurbo Quantum"),
         font=get_font(FONT_BOLD, 22),
         fill=(*TEXT_PRIMARY, 220),
     )
     draw.text(
-        (382, 40),
-        "v1.3.11 · Post-Quantum Edition",
+        (430 if LANG == "en" else 382, 40),
+        "v2.0 · Post-Quantum Edition",
         font=get_font(FONT_MED, 19),
         fill=(*TEXT_MUTED, 210),
     )
@@ -284,7 +290,10 @@ def render_scene_hero(draw: ImageDraw.ImageDraw, lt: float, dur: float) -> None:
         draw,
         WIDTH / 2.0,
         240 + (1.0 - p_badge) * 26,
-        "OPEN SOURCE  ·  APPLE SILICON GPU  ·  POST-QUANTIQUE",
+        _l(
+            "OPEN SOURCE  ·  APPLE SILICON GPU  ·  POST-QUANTIQUE",
+            "OPEN SOURCE  ·  APPLE SILICON GPU  ·  POST-QUANTUM NATIVE",
+        ),
         get_font(FONT_BOLD, 21),
         EMERALD,
         centered=True,
@@ -300,11 +309,11 @@ def render_scene_hero(draw: ImageDraw.ImageDraw, lt: float, dur: float) -> None:
         get_font(FONT_BOLD, 120),
         (*TEXT_PRIMARY, int(255 * p_title)),
     )
-    # "PRO" gradient-style accent lockup
+    # "QUANTUM / PRO" accent lockup
     draw_centered_text(
         draw,
         title_y + 136,
-        "EDITION PRO · POST-QUANTIQUE",
+        _l("EDITION PRO · POST-QUANTIQUE", "QUANTUM EDITION · FIPS 203 & 204"),
         get_font(FONT_BOLD, 46),
         (*CYAN, int(255 * p_title)),
     )
@@ -314,14 +323,20 @@ def render_scene_hero(draw: ImageDraw.ImageDraw, lt: float, dur: float) -> None:
     draw_centered_text(
         draw,
         sub_y,
-        "Générez des vidéos courtes virales en 1 clic.",
+        _l(
+            "Générez des vidéos courtes virales en 1 clic.",
+            "Turn any prompt into studio-grade viral short videos in 1 click.",
+        ),
         get_font(FONT_MED, 36),
         (*TEXT_SECONDARY, int(245 * p_sub)),
     )
     draw_centered_text(
         draw,
         sub_y + 52,
-        "Moteur FFmpeg natif · Studio 100 % Français · Chiffrement FIPS 203 & 204.",
+        _l(
+            "Moteur FFmpeg natif · Studio 100 % Français · Chiffrement FIPS 203 & 204.",
+            "Native FFmpeg Karaoke · Apple Silicon GPU · Hybrid ML-KEM-768 + ML-DSA-65.",
+        ),
         get_font(FONT_MED, 30),
         (*TEXT_MUTED, int(235 * p_sub)),
     )
@@ -331,7 +346,7 @@ def render_scene_hero(draw: ImageDraw.ImageDraw, lt: float, dur: float) -> None:
         ("Karaoke ASS", CYAN),
         ("Audio -14 LUFS", VIOLET),
         ("ML-KEM-768 + ML-DSA-65", EMERALD),
-        ("CLI Batch & Webhooks", AMBER),
+        (_l("CLI Batch & Webhooks", "Parallel CLI & Webhooks"), AMBER),
     ]
     pill_font = get_font(FONT_BOLD, 23)
     widths = [draw.textbbox((0, 0), lbl, font=pill_font)[2] + 48 for lbl, _ in pills]
@@ -359,43 +374,55 @@ def render_scene_video_engine(draw: ImageDraw.ImageDraw, lt: float, dur: float) 
         draw,
         104,
         130,
-        "01 · MOTEUR VIDÉO, AUDIO & SOUS-TITRES",
+        _l("01 · MOTEUR VIDÉO, AUDIO & SOUS-TITRES", "01 · NATIVE FFMPEG VIDEO, AUDIO & CAPTIONS"),
         get_font(FONT_BOLD, 20),
         CYAN,
         alpha=p_head,
     )
     draw.text(
         (104, 194 + (1.0 - p_head) * 28),
-        "Montage digne d'un studio,",
+        _l("Montage digne d'un studio,", "Studio-grade editing,"),
         font=get_font(FONT_BOLD, 62),
         fill=(*TEXT_PRIMARY, int(255 * p_head)),
     )
     draw.text(
         (104, 268 + (1.0 - p_head) * 28),
-        "100 % automatisé par FFmpeg.",
+        _l("100 % automatisé par FFmpeg.", "100% automated in FFmpeg."),
         font=get_font(FONT_BOLD, 62),
         fill=(*CYAN, int(255 * p_head)),
     )
 
     cards = [
         (
-            "Sous-titres Karaoke ASS",
-            "Mot actif surligné, pop-spring & zones sûres TikTok / Reels / Shorts.",
+            _l("Sous-titres Karaoke ASS", "Active-Word ASS Karaoke"),
+            _l(
+                "Mot actif surligné, pop-spring & zones sûres TikTok / Reels / Shorts.",
+                "Highlighted active word, pop-spring & TikTok / Reels / Shorts safe zones.",
+            ),
             AMBER,
         ),
         (
-            "Audio Mastering Broadcast",
-            "Auto-ducking BGM sous la voix (sidechaincompress) + normalisation -14 LUFS.",
+            _l("Audio Mastering Broadcast", "Broadcast Audio Mastering"),
+            _l(
+                "Auto-ducking BGM sous la voix (sidechaincompress) + normalisation -14 LUFS.",
+                "Automatic voiceover BGM ducking (sidechaincompress) + -14 LUFS loudness.",
+            ),
             VIOLET,
         ),
         (
-            "Transitions xfade & Ken Burns",
-            "CrossDissolve, SmoothLeft, FlashWhite, Blur Pad & formats 9:16, 16:9, 1:1, 4:5.",
+            _l("Transitions xfade & Ken Burns", "xfade Transitions & Ken Burns"),
+            _l(
+                "CrossDissolve, SmoothLeft, FlashWhite, Blur Pad & formats 9:16, 16:9, 1:1, 4:5.",
+                "CrossDissolve, SmoothLeft, FlashWhite, Blur Pad & 9:16, 16:9, 1:1, 4:5 ratios.",
+            ),
             CYAN,
         ),
         (
-            "Accélération Apple Silicon GPU",
-            "Encodage matériel h264_videotoolbox / hevc_videotoolbox (+faststart, BT.709).",
+            _l("Accélération Apple Silicon GPU", "Apple Silicon GPU Acceleration"),
+            _l(
+                "Encodage matériel h264_videotoolbox / hevc_videotoolbox (+faststart, BT.709).",
+                "Hardware h264_videotoolbox / hevc_videotoolbox (+faststart, BT.709 color).",
+            ),
             EMERALD,
         ),
     ]
@@ -455,7 +482,7 @@ def render_scene_video_engine(draw: ImageDraw.ImageDraw, lt: float, dur: float) 
     )
     draw.text(
         (px0 + 34, py0 + 88),
-        "ZONE SÛRE TIKTOK / REELS",
+        _l("ZONE SÛRE TIKTOK / REELS", "TIKTOK / REELS SAFE ZONE"),
         font=get_font(FONT_BOLD, 16),
         fill=(*EMERALD, int(225 * p_phone)),
     )
@@ -471,7 +498,7 @@ def render_scene_video_engine(draw: ImageDraw.ImageDraw, lt: float, dur: float) 
     draw_centered_text(
         draw,
         py0 + 162,
-        "3 SECRETS VIDÉO IA",
+        _l("3 SECRETS VIDÉO IA", "3 AI VIDEO SECRETS"),
         get_font(FONT_BOLD, 24),
         (*TEXT_PRIMARY, int(255 * p_phone)),
         cx=px0 + pw / 2.0,
@@ -491,7 +518,7 @@ def render_scene_video_engine(draw: ImageDraw.ImageDraw, lt: float, dur: float) 
     draw_centered_text(
         draw,
         wave_cy + 94,
-        "DUCKING + -14 LUFS ACTIF",
+        _l("DUCKING + -14 LUFS ACTIF", "DUCKING + -14 LUFS ACTIVE"),
         get_font(FONT_BOLD, 17),
         (*TEXT_SECONDARY, int(220 * p_phone)),
         cx=px0 + pw / 2.0,
@@ -499,8 +526,12 @@ def render_scene_video_engine(draw: ImageDraw.ImageDraw, lt: float, dur: float) 
 
     # Animated Karaoke Word-by-Word Highlight centered cleanly inside the TikTok Safe Zone!
     safe_cx = (px0 + 22 + rail_x - 8) / 2.0
-    k_lines = [["BOOSTEZ", "VOS"], ["VIDÉOS", "IA"]]
-    flat_words = ["BOOSTEZ", "VOS", "VIDÉOS", "IA"]
+    k_lines = (
+        [["BOOST", "YOUR"], ["AI", "VIDEOS"]]
+        if LANG == "en"
+        else [["BOOSTEZ", "VOS"], ["VIDÉOS", "IA"]]
+    )
+    flat_words = [w for row in k_lines for w in row]
     active_word = int((lt * 1.9)) % len(flat_words)
     k_font = get_font(FONT_BOLD, 32)
     word_idx = 0
@@ -543,38 +574,47 @@ def render_scene_pipeline_cli(draw: ImageDraw.ImageDraw, lt: float, dur: float) 
         draw,
         104,
         130,
-        "02 · PIPELINE IA, CHECKPOINTS & CLI BATCH",
+        _l("02 · PIPELINE IA, CHECKPOINTS & CLI BATCH", "02 · AI PIPELINE, CHECKPOINTS & BATCH CLI"),
         get_font(FONT_BOLD, 20),
         VIOLET,
         alpha=p_head,
     )
     draw.text(
         (104, 194 + (1.0 - p_head) * 28),
-        "De l'idée à 100 vidéos,",
-        font=get_font(FONT_BOLD, 60),
+        _l("De l'idée à 100 vidéos,", "From 1 prompt to 100 videos,"),
+        font=get_font(FONT_BOLD, 56 if LANG == "en" else 60),
         fill=(*TEXT_PRIMARY, int(255 * p_head)),
     )
     draw.text(
         (104, 266 + (1.0 - p_head) * 28),
-        "zéro étape gaspillée.",
-        font=get_font(FONT_BOLD, 60),
+        _l("zéro étape gaspillée.", "zero wasted compute."),
+        font=get_font(FONT_BOLD, 56 if LANG == "en" else 60),
         fill=(*VIOLET, int(255 * p_head)),
     )
 
     items = [
         (
-            "5 Structures Narratives IA",
-            "viral_hook, explainer, storytelling, listicle & news_flash\navec conservation des balises [pause].",
+            _l("5 Structures Narratives IA", "5 AI Narrative Presets"),
+            _l(
+                "viral_hook, explainer, storytelling, listicle & news_flash\navec conservation des balises [pause].",
+                "viral_hook, explainer, storytelling, listicle & news_flash\nwith preserved [pause: ...] timing tags.",
+            ),
             CYAN,
         ),
         (
-            "Checkpoints & Reprise Atomique",
-            "Reprise directe à l'étape exacte après erreur\n(--resume / POST /api/v1/tasks/{id}/retry).",
+            _l("Checkpoints & Reprise Atomique", "Atomic Stage Checkpoints"),
+            _l(
+                "Reprise directe à l'étape exacte après erreur\n(--resume / POST /api/v1/tasks/{id}/retry).",
+                "Resume directly from the last verified stage\n(--resume / POST /api/v1/tasks/{id}/retry).",
+            ),
             EMERALD,
         ),
         (
-            "Batch Parallèle CSV / YAML / JSON",
-            "Workers multi-threads, fallback LLM/stock,\nminiature cover-1.jpg & pack SEO metadata.json.",
+            _l("Batch Parallèle CSV / YAML / JSON", "Parallel CSV / YAML / JSON Batch"),
+            _l(
+                "Workers multi-threads, fallback LLM/stock,\nminiature cover-1.jpg & pack SEO metadata.json.",
+                "Multi-worker queues, LLM/stock fallback chains,\ncover-1.jpg thumbnails & SEO metadata.json.",
+            ),
             AMBER,
         ),
     ]
@@ -655,7 +695,10 @@ def render_scene_post_quantum(draw: ImageDraw.ImageDraw, lt: float, dur: float) 
         draw,
         WIDTH / 2.0,
         118,
-        "03 · SÉCURITÉ POST-QUANTIQUE NATIVE  ·  PREMIÈRE SUR CE CRÉNEAU",
+        _l(
+            "03 · SÉCURITÉ POST-QUANTIQUE NATIVE  ·  PREMIÈRE SUR CE CRÉNEAU",
+            "03 · NATIVE POST-QUANTUM SECURITY  ·  FIRST IN AI VIDEO",
+        ),
         get_font(FONT_BOLD, 21),
         EMERALD,
         centered=True,
@@ -664,14 +707,17 @@ def render_scene_post_quantum(draw: ImageDraw.ImageDraw, lt: float, dur: float) 
     draw_centered_text(
         draw,
         186 + (1.0 - p_head) * 30,
-        "Prêt pour l'ère Post-Quantique.",
+        _l("Prêt pour l'ère Post-Quantique.", "Built for the Post-Quantum Era."),
         get_font(FONT_BOLD, 74),
         (*TEXT_PRIMARY, int(255 * p_head)),
     )
     draw_centered_text(
         draw,
         276 + (1.0 - p_head) * 24,
-        "Standards NIST FIPS 203 & FIPS 204 natifs via OpenSSL 3.5.8 & cryptography 50.",
+        _l(
+            "Standards NIST FIPS 203 & FIPS 204 natifs via OpenSSL 3.5.8 & cryptography 50.",
+            "Native NIST FIPS 203 & FIPS 204 primitives via OpenSSL 3.5.8 & cryptography 50.",
+        ),
         get_font(FONT_MED, 28),
         (*EMERALD, int(240 * p_head)),
     )
@@ -680,26 +726,38 @@ def render_scene_post_quantum(draw: ImageDraw.ImageDraw, lt: float, dur: float) 
     grid = [
         (
             "FIPS 203 · ML-KEM-768",
-            "Coffre Hybride Chiffré",
-            "X25519 + ML-KEM-768 + HKDF-SHA512 + AES-256-GCM.\nChiffre secrets, config et exports d'identifiants au repos.",
+            _l("Coffre Hybride Chiffré", "Hybrid Encrypted PQC Vault"),
+            _l(
+                "X25519 + ML-KEM-768 + HKDF-SHA512 + AES-256-GCM.\nChiffre secrets, config et exports d'identifiants au repos.",
+                "X25519 + ML-KEM-768 + HKDF-SHA512 + AES-256-GCM.\nEncrypts secrets, config & credential exports at rest.",
+            ),
             EMERALD,
         ),
         (
             "FIPS 204 · ML-DSA-65",
-            "Signatures Post-Quantiques",
-            "Webhooks signés en double (HMAC-SHA512 + ML-DSA-65)\net signature/vérification CLI de tous vos artefacts.",
+            _l("Signatures Post-Quantiques", "Post-Quantum Signatures"),
+            _l(
+                "Webhooks signés en double (HMAC-SHA512 + ML-DSA-65)\net signature/vérification CLI de tous vos artefacts.",
+                "Dual-signed webhooks (HMAC-SHA512 + ML-DSA-65)\nplus CLI signing & verification for every artifact.",
+            ),
             CYAN,
         ),
         (
             "CNSA 2.0 · 512-BIT",
-            "Clés 384-bit & SHA3-512",
-            "Clés API dédiées par compte stockées en SHA3-512,\nmots de passe scrypt 512-bit & TLS 1.3 X25519MLKEM768.",
+            _l("Clés 384-bit & SHA3-512", "384-bit Keys & SHA3-512"),
+            _l(
+                "Clés API dédiées par compte stockées en SHA3-512,\nmots de passe scrypt 512-bit & TLS 1.3 X25519MLKEM768.",
+                "Per-account API keys hashed with SHA3-512,\n512-bit scrypt passwords & TLS 1.3 X25519MLKEM768.",
+            ),
             VIOLET,
         ),
         (
-            "ZERO TRUST · DURCI",
-            "Défense en Profondeur",
-            "Garde SSRF globale, Rate-Limiting par route, SQLite WAL,\nDocker non-root & endpoints /healthz + /pqc/public-keys.",
+            _l("ZERO TRUST · DURCI", "ZERO TRUST · HARDENED"),
+            _l("Défense en Profondeur", "Defense in Depth"),
+            _l(
+                "Garde SSRF globale, Rate-Limiting par route, SQLite WAL,\nDocker non-root & endpoints /healthz + /pqc/public-keys.",
+                "Global SSRF guard, per-route rate limiting, SQLite WAL,\nnon-root Docker & live /healthz + /pqc/public-keys.",
+            ),
             AMBER,
         ),
     ]
@@ -748,30 +806,33 @@ def render_scene_webui_accounts(draw: ImageDraw.ImageDraw, lt: float, dur: float
         draw,
         104,
         124,
-        "04 · WEBUI PRO STUDIO, FRANÇAIS 100 % & MULTI-COMPTES",
+        _l(
+            "04 · WEBUI PRO STUDIO, FRANÇAIS 100 % & MULTI-COMPTES",
+            "04 · PRO STUDIO WEBUI, I18N & AUTO MULTI-ACCOUNTS",
+        ),
         get_font(FONT_BOLD, 20),
         AMBER,
         alpha=p_head,
     )
     draw.text(
         (104, 186 + (1.0 - p_head) * 26),
-        "Interface Pro Studio &",
+        _l("Interface Pro Studio &", "Pro Studio WebUI &"),
         font=get_font(FONT_BOLD, 62),
         fill=(*TEXT_PRIMARY, int(255 * p_head)),
     )
     draw.text(
         (104, 258 + (1.0 - p_head) * 26),
-        "comptes auto en 1 clic.",
+        _l("comptes auto en 1 clic.", "1-click auto-provisioned accounts."),
         font=get_font(FONT_BOLD, 62),
         fill=(*AMBER, int(255 * p_head)),
     )
 
     # Animated KPI stat row
     kpis = [
-        (3950, "+", "Tests vérifiés", EMERALD),
-        (839, "/839", "Clés FR (100 %)", CYAN),
-        (4, " presets", "Modèles 1-clic", VIOLET),
-        (0, "", "Erreur Ruff", AMBER),
+        (3950, "+", _l("Tests vérifiés", "Passing Tests"), EMERALD),
+        (839, "/839", _l("Clés FR (100 %)", "EN/FR/ZH Parity"), CYAN),
+        (4, " presets", _l("Modèles 1-clic", "1-Click Templates"), VIOLET),
+        (0, "", _l("Erreur Ruff", "Ruff Lint Errors"), AMBER),
     ]
     kw = 408
     gap = 28
@@ -791,24 +852,52 @@ def render_scene_webui_accounts(draw: ImageDraw.ImageDraw, lt: float, dur: float
     p_bot = ease_out_cubic((lt - 0.65) / 0.60)
     by0 = 602 + (1.0 - p_bot) * 32
     draw_card(draw, (104, by0, 944, by0 + 318), accent=CYAN, alpha=p_bot)
-    draw.text((138, by0 + 28), "WebUI Pro Studio & Desktop Tauri", font=get_font(FONT_BOLD, 32), fill=(*TEXT_PRIMARY, int(255 * p_bot)))
-    bullets_left = [
-        "• 4 modèles prêts à l'emploi (TikTok, Shorts, YouTube 16:9, Insta 4:5)",
-        "• Aperçu Pillow temps réel des sous-titres + zones sûres sociales",
-        "• Catalogue de 29 BGM nommées en FR/EN + filtre des voix par langue",
-        "• Recherche dans l'historique (50 tâches) & Desktop Tauri FR/EN/ZH",
-    ]
+    draw.text(
+        (138, by0 + 28),
+        _l("WebUI Pro Studio & Desktop Tauri", "Pro Studio WebUI & Tauri Desktop"),
+        font=get_font(FONT_BOLD, 32),
+        fill=(*TEXT_PRIMARY, int(255 * p_bot)),
+    )
+    bullets_left = (
+        [
+            "• 4 ready-to-ship presets (TikTok, Shorts, YouTube 16:9, IG 4:5)",
+            "• Live Pillow caption + social safe-zone visual preview",
+            "• Curated 29-track BGM catalog + script-language voice filter",
+            "• Searchable task history (50 jobs) & EN/FR/ZH Tauri Desktop",
+        ]
+        if LANG == "en"
+        else [
+            "• 4 modèles prêts à l'emploi (TikTok, Shorts, YouTube 16:9, Insta 4:5)",
+            "• Aperçu Pillow temps réel des sous-titres + zones sûres sociales",
+            "• Catalogue de 29 BGM nommées en FR/EN + filtre des voix par langue",
+            "• Recherche dans l'historique (50 tâches) & Desktop Tauri FR/EN/ZH",
+        ]
+    )
     for i, b in enumerate(bullets_left):
         draw.text((138, by0 + 92 + i * 50), b, font=get_font(FONT_MED, 22), fill=(*TEXT_SECONDARY, int(240 * p_bot)))
 
     draw_card(draw, (976, by0, 1816, by0 + 318), accent=EMERALD, alpha=p_bot)
-    draw.text((1010, by0 + 28), "Multi-Comptes & Provisionnement Auto", font=get_font(FONT_BOLD, 32), fill=(*TEXT_PRIMARY, int(255 * p_bot)))
-    bullets_right = [
-        "• Création auto en lot (WebUI, API /accounts/auto & CLI)",
-        "• Mots de passe haute entropie scrypt + clés API mpt_… (SHA3-512)",
-        "• Export immédiat JSON / CSV ou Coffre chiffré ML-KEM-768",
-        "• Contrôle par rôles (admin / creator / viewer) + login WebUI",
-    ]
+    draw.text(
+        (1010, by0 + 28),
+        _l("Multi-Comptes & Provisionnement Auto", "Multi-User Auto-Provisioning"),
+        font=get_font(FONT_BOLD, 32),
+        fill=(*TEXT_PRIMARY, int(255 * p_bot)),
+    )
+    bullets_right = (
+        [
+            "• 1-click batch account creation (WebUI, /accounts/auto & CLI)",
+            "• High-entropy scrypt passwords + dedicated mpt_… SHA3-512 keys",
+            "• Export as JSON / CSV or ML-KEM-768 encrypted PQC Vault",
+            "• Role-based access control (admin / creator / viewer) + login gate",
+        ]
+        if LANG == "en"
+        else [
+            "• Création auto en lot (WebUI, API /accounts/auto & CLI)",
+            "• Mots de passe haute entropie scrypt + clés API mpt_… (SHA3-512)",
+            "• Export immédiat JSON / CSV ou Coffre chiffré ML-KEM-768",
+            "• Contrôle par rôles (admin / creator / viewer) + login WebUI",
+        ]
+    )
     for i, b in enumerate(bullets_right):
         draw.text((1010, by0 + 92 + i * 50), b, font=get_font(FONT_MED, 22), fill=(*TEXT_SECONDARY, int(240 * p_bot)))
 
@@ -828,7 +917,7 @@ def render_scene_outro(draw: ImageDraw.ImageDraw, lt: float, dur: float) -> None
         draw,
         WIDTH / 2.0,
         220 + (1.0 - p1) * 24,
-        "PRÊT POUR LA PRODUCTION · OPEN SOURCE",
+        _l("PRÊT POUR LA PRODUCTION · OPEN SOURCE", "PRODUCTION READY · MIT OPEN SOURCE"),
         get_font(FONT_BOLD, 22),
         EMERALD,
         centered=True,
@@ -837,14 +926,14 @@ def render_scene_outro(draw: ImageDraw.ImageDraw, lt: float, dur: float) -> None
     draw_centered_text(
         draw,
         304 + (1.0 - p1) * 34,
-        "Clone. Crée. Publie.",
+        _l("Clone. Crée. Publie.", "Clone. Create. Ship."),
         get_font(FONT_BOLD, 108),
         (*TEXT_PRIMARY, int(255 * p1)),
     )
     draw_centered_text(
         draw,
         438 + (1.0 - p1) * 30,
-        "En toute sécurité post-quantique.",
+        _l("En toute sécurité post-quantique.", "Secured for the Post-Quantum Era."),
         get_font(FONT_BOLD, 50),
         (*CYAN, int(255 * p1)),
     )
@@ -873,7 +962,7 @@ def render_scene_outro(draw: ImageDraw.ImageDraw, lt: float, dur: float) -> None
     ctas = [
         ("STAR ON GITHUB", AMBER),
         ("MIT OPEN SOURCE", CYAN),
-        ("MONEYPRINTERTURBO PRO", EMERALD),
+        (_l("MONEYPRINTERTURBO PRO", "MONEYPRINTERTURBO QUANTUM"), EMERALD),
     ]
     f_cta = get_font(FONT_BOLD, 24)
     ws = [draw.textbbox((0, 0), t, font=f_cta)[2] + 54 for t, _ in ctas]
@@ -946,11 +1035,18 @@ def composite_frame(backdrop_rgb: np.ndarray, global_t: float) -> Image.Image:
 
 
 def main() -> None:
+    global LANG
+    parser = argparse.ArgumentParser(description="Render MoneyPrinterTurbo GitHub promo video.")
+    parser.add_argument("--lang", choices=("fr", "en"), default="fr")
+    args = parser.parse_args()
+    LANG = args.lang
+
     out_dir = ROOT_DIR / "docs" / "media"
     out_dir.mkdir(parents=True, exist_ok=True)
-    mp4_path = out_dir / "promo-github-1080p.mp4"
-    gif_path = out_dir / "promo-preview.gif"
-    poster_path = out_dir / "promo-poster.png"
+    prefix = "promo-en" if LANG == "en" else "promo-github"
+    mp4_path = out_dir / f"{prefix}-1080p.mp4"
+    gif_path = out_dir / ("promo-en-preview.gif" if LANG == "en" else "promo-preview.gif")
+    poster_path = out_dir / ("promo-en-poster.png" if LANG == "en" else "promo-poster.png")
     inspect_dir = Path(os.environ.get("MPT_PROMO_INSPECT_DIR", "")) if os.environ.get("MPT_PROMO_INSPECT_DIR") else None
     if inspect_dir:
         inspect_dir.mkdir(parents=True, exist_ok=True)

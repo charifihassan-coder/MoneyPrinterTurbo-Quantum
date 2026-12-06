@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import config
 from app.services import state as sm
-from app.utils import utils
+from app.utils import pqc_crypto, utils
 
 router = APIRouter()
 
@@ -79,5 +79,6 @@ def healthz(request: Request) -> JSONResponse:
             "storage": storage_ok,
             "state": state_status,
         },
+        "pqc": pqc_crypto.get_pqc_status(),
     }
     return JSONResponse(status_code=200 if all_ok else 503, content=payload)

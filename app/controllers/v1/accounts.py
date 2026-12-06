@@ -9,7 +9,7 @@ from app.controllers import base
 from app.controllers.v1.base import new_router
 from app.models.exception import HttpException
 from app.services import accounts as account_service
-from app.utils import utils
+from app.utils import pqc_crypto, utils
 
 router = new_router(dependencies=[Depends(base.verify_token)])
 
@@ -42,6 +42,15 @@ class ResetPasswordRequest(BaseModel):
 
 class AccountStatusRequest(BaseModel):
     is_active: bool
+
+
+@router.get("/accounts/pqc/public-keys")
+def get_pqc_public_keys(request: Request):
+    status = pqc_crypto.get_pqc_status()
+    bundle = None
+    if status.get("ready"):
+        bundle = pqc_crypto.get_pqc_keystore().get_public_bundle()
+    return utils.get_response(200, {"status": status, "keys": bundle})
 
 
 @router.get("/accounts/me")

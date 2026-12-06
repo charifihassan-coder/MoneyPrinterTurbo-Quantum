@@ -29,7 +29,7 @@ _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _SCRYPT_N = 16384
 _SCRYPT_R = 8
 _SCRYPT_P = 1
-_SCRYPT_DKLEN = 32
+_SCRYPT_DKLEN = 64
 _PASSWORD_ALPHABET = (
     string.ascii_lowercase
     + string.ascii_uppercase
@@ -106,11 +106,16 @@ def generate_secure_password(length: int = 16) -> str:
 
 
 def generate_api_key() -> str:
-    """Generate a high-entropy local API key prefixed with ``mpt_``."""
-    return f"mpt_{secrets.token_urlsafe(32)}"
+    """Generate a 384-bit high-entropy local API key prefixed with ``mpt_`` (192-bit PQ margin)."""
+    return f"mpt_{secrets.token_urlsafe(48)}"
 
 
 def hash_api_key(api_key: str) -> str:
+    """Hash API keys with CNSA 2.0 512-bit SHA3-512."""
+    return f"sha3-512:{hashlib.sha3_512(api_key.encode('utf-8')).hexdigest()}"
+
+
+def _legacy_sha256_api_key_hash(api_key: str) -> str:
     return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
 
 
@@ -403,19 +408,24 @@ class AccountStore:
         return self._row_to_record(refreshed)
 
     def verify_api_key(self, api_key: str) -> AccountRecord | None:
-        """Verify a dedicated ``mpt_...`` API key and return its active account."""
+        """Verify a dedicated ``mpt_...`` API key (SHA3-512 with seamless legacy SHA-256 fallback)."""
         token = str(api_key or "").strip()
         if not token.startswith("mpt_") or len(token) < 20:
             return None
-        digest = hash_api_key(token)
+        digest_pqc = hash_api_key(token)
+        digest_legacy = _legacy_sha256_api_key_hash(token)
         with self._lock:
             row = self._conn.execute(
-                "SELECT * FROM accounts WHERE api_key_hash = ? LIMIT 1",
-                (digest,),
+                "SELECT * FROM accounts WHERE api_key_hash IN (?, ?) LIMIT 1",
+                (digest_pqc, digest_legacy),
             ).fetchone()
         if row is None or not bool(row["is_active"]):
             return None
-        if not secrets.compare_digest(str(row["api_key_hash"]), digest):
+        stored = str(row["api_key_hash"])
+        if not (
+            secrets.compare_digest(stored, digest_pqc)
+            or secrets.compare_digest(stored, digest_legacy)
+        ):
             return None
         return self._row_to_record(row)
 

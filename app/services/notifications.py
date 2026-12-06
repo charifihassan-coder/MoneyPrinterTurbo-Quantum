@@ -14,7 +14,7 @@ import requests
 from loguru import logger
 
 from app.config import config
-from app.utils import url_security
+from app.utils import pqc_crypto, url_security
 
 _DEFAULT_TIMEOUT_SECONDS = 10
 _MAX_RETRIES = 3
@@ -23,6 +23,10 @@ _MAX_RETRIES = 3
 def compute_webhook_signature(body: bytes, secret: str) -> str:
     digest = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
     return f"sha256={digest}"
+
+
+def compute_webhook_signature_sha512(body: bytes, secret: str) -> str:
+    return f"sha512={pqc_crypto.hmac_sha512_hex(secret, body)}"
 
 
 def format_notification_payload(
@@ -93,6 +97,17 @@ def dispatch_task_webhook(
     ).strip()
     if secret:
         headers["X-MPT-Signature"] = compute_webhook_signature(body_bytes, secret)
+        headers["X-MPT-Signature-SHA512"] = compute_webhook_signature_sha512(
+            body_bytes, secret
+        )
+
+    if config.app.get("pqc_sign_webhooks", True):
+        try:
+            sig_b64, key_id = pqc_crypto.get_pqc_keystore().sign_mldsa65(body_bytes)
+            headers["X-MPT-Signature-MLDSA65"] = f"mldsa65={sig_b64}"
+            headers["X-MPT-PQC-Key-Id"] = key_id
+        except Exception as exc:
+            logger.debug(f"skipping optional ML-DSA-65 webhook signature: {exc}")
 
     for attempt in range(_MAX_RETRIES):
         try:

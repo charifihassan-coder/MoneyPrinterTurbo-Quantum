@@ -89,6 +89,12 @@ edge_tts_timeout = 30
 # 默认应保持开启；仅在可信代理或自签名证书环境中临时关闭。
 tls_verify = true
 
+# Post-Quantum Cryptography (FIPS 203 ML-KEM-768 / FIPS 204 ML-DSA-65):
+# Sign outbound webhooks with ML-DSA-65 + HMAC-SHA512 in addition to legacy HMAC-SHA256.
+pqc_sign_webhooks = true
+# Require TLS 1.3 minimum on PQC-aware HTTP sessions (OpenSSL 3.5+ negotiates X25519MLKEM768).
+pqc_strict_tls13 = false
+
 # -----------------------------------------------------------------------------
 # Video Materials / 视频素材
 # -----------------------------------------------------------------------------

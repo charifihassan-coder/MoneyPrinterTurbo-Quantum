@@ -21,6 +21,7 @@ import streamlit as st
 
 from app.config import config
 from app.services import accounts as account_service
+from app.utils import pqc_crypto
 from webui import presets, preview
 
 _STRINGS: dict[str, dict[str, str]] = {
@@ -86,6 +87,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "accounts_created_ok": "{count} compte(s) créé(s) avec succès ! Enregistrez ces identifiants maintenant (affichés une seule fois).",
         "accounts_download_json": "Télécharger identifiants (JSON)",
         "accounts_download_csv": "Télécharger identifiants (CSV)",
+        "accounts_download_pqc": "🛡️ Coffre chiffré PQC (ML-KEM-768)",
+        "pqc_badge_ready": "🛡️ Post-Quantique actif · {openssl} · ML-KEM-768 + ML-DSA-65 + SHA3-512",
+        "pqc_badge_partial": "⚠️ Post-Quantique partiel · {openssl}",
         "accounts_username": "Nom d'utilisateur",
         "accounts_email": "Email (optionnel)",
         "accounts_password_opt": "Mot de passe (vide = généré automatiquement)",
@@ -166,6 +170,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "accounts_created_ok": "Created {count} account(s)! Save these credentials now (shown once only).",
         "accounts_download_json": "Download Credentials (JSON)",
         "accounts_download_csv": "Download Credentials (CSV)",
+        "accounts_download_pqc": "🛡️ Encrypted PQC Vault (ML-KEM-768)",
+        "pqc_badge_ready": "🛡️ Post-Quantum Ready · {openssl} · ML-KEM-768 + ML-DSA-65 + SHA3-512",
+        "pqc_badge_partial": "⚠️ Partial Post-Quantum · {openssl}",
         "accounts_username": "Username",
         "accounts_email": "Email (optional)",
         "accounts_password_opt": "Password (blank = auto-generate)",
@@ -246,6 +253,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "accounts_created_ok": "已成功创建 {count} 个账号！请立即保存以下凭据（仅显示一次）。",
         "accounts_download_json": "下载凭据 (JSON)",
         "accounts_download_csv": "下载凭据 (CSV)",
+        "accounts_download_pqc": "🛡️ 后量子加密保险箱 (ML-KEM-768)",
+        "pqc_badge_ready": "🛡️ 后量子加密就绪 · {openssl} · ML-KEM-768 + ML-DSA-65 + SHA3-512",
+        "pqc_badge_partial": "⚠️ 后量子部分支持 · {openssl}",
         "accounts_username": "用户名",
         "accounts_email": "邮箱（可选）",
         "accounts_password_opt": "密码（留空则自动生成强密码）",
@@ -472,7 +482,7 @@ def render_accounts_panel(ui_language: str, set_runtime_config) -> None:
                     ],
                     hide_index=True,
                 )
-                dl1, dl2 = st.columns(2)
+                dl1, dl2, dl3 = st.columns(3)
                 dl1.download_button(
                     t(ui_language, "accounts_download_json"),
                     data=json.dumps(last_bundle, ensure_ascii=False, indent=2),
@@ -489,6 +499,20 @@ def render_accounts_panel(ui_language: str, set_runtime_config) -> None:
                     key="acct_dl_csv_btn",
                     width="stretch",
                 )
+                pqc_status = pqc_crypto.get_pqc_status()
+                if pqc_status.get("algorithms", {}).get("ml_kem_768"):
+                    sealed_env = pqc_crypto.get_pqc_keystore().seal_bytes(
+                        json.dumps(last_bundle, ensure_ascii=False, indent=2).encode("utf-8"),
+                        context="mpt-accounts-webui-export",
+                    )
+                    dl3.download_button(
+                        t(ui_language, "accounts_download_pqc"),
+                        data=json.dumps(sealed_env, ensure_ascii=False, indent=2),
+                        file_name="mpt-accounts-vault.pqc.json",
+                        mime="application/json",
+                        key="acct_dl_pqc_btn",
+                        width="stretch",
+                    )
 
         with tab_single:
             s1, s2 = st.columns(2)
@@ -548,6 +572,12 @@ def render_accounts_panel(ui_language: str, set_runtime_config) -> None:
                 key="acct_require_login_cb",
             )
             set_runtime_config("ui", "accounts_auth_enabled", bool(require_login))
+
+            pqc_info = pqc_crypto.get_pqc_status()
+            badge_key = "pqc_badge_ready" if pqc_info.get("ready") else "pqc_badge_partial"
+            st.caption(
+                t(ui_language, badge_key, openssl=pqc_info.get("openssl_version", "OpenSSL"))
+            )
 
             if not existing:
                 st.info(t(ui_language, "accounts_none"))

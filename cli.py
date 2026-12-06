@@ -890,6 +890,12 @@ Batch manifests:
         help="optional .json or .csv file path (chmod 600) to save generated account credentials",
     )
     accounts_group.add_argument(
+        "--accounts-export-pqc",
+        action="store_true",
+        default=False,
+        help="encrypt --accounts-export with Hybrid X25519 + ML-KEM-768 + AES-256-GCM",
+    )
+    accounts_group.add_argument(
         "--create-account",
         default=None,
         metavar="USERNAME",
@@ -923,9 +929,53 @@ Batch manifests:
         metavar="USERNAME_OR_ID",
         help="delete a local MoneyPrinterTurbo account",
     )
+
+    pqc_group = parser.add_argument_group("post-quantum cryptography (FIPS 203/204)")
+    pqc_group.add_argument(
+        "--pqc-status",
+        action="store_true",
+        default=False,
+        help="print runtime Post-Quantum readiness report (OpenSSL, ML-KEM-768, ML-DSA-65)",
+    )
+    pqc_group.add_argument(
+        "--pqc-encrypt",
+        default=None,
+        metavar="PATH",
+        help="encrypt a file at rest using Hybrid X25519 + ML-KEM-768 + AES-256-GCM",
+    )
+    pqc_group.add_argument(
+        "--pqc-decrypt",
+        default=None,
+        metavar="PATH",
+        help="decrypt a Hybrid X25519 + ML-KEM-768 .pqc.json envelope using the local keystore",
+    )
+    pqc_group.add_argument(
+        "--pqc-out",
+        default=None,
+        metavar="PATH",
+        help="optional output path for --pqc-encrypt / --pqc-decrypt (chmod 600)",
+    )
+    pqc_group.add_argument(
+        "--pqc-sign",
+        default=None,
+        metavar="PATH",
+        help="sign a file with FIPS 204 ML-DSA-65 and print the signature JSON",
+    )
+    pqc_group.add_argument(
+        "--pqc-verify",
+        default=None,
+        metavar="PATH",
+        help="verify a file against --pqc-sig using FIPS 204 ML-DSA-65",
+    )
+    pqc_group.add_argument(
+        "--pqc-sig",
+        default=None,
+        metavar="SIGNATURE",
+        help="base64url ML-DSA-65 signature string for --pqc-verify",
+    )
     args = parser.parse_args(argv)
 
-    if _is_account_command(args):
+    if _is_account_command(args) or _is_pqc_command(args):
         return args
 
     if (
@@ -2211,12 +2261,38 @@ def _is_account_command(args: argparse.Namespace) -> bool:
     )
 
 
-def _export_account_credentials(export_path: str, rows: list[dict[str, Any]]) -> None:
+def _is_pqc_command(args: argparse.Namespace) -> bool:
+    return any(
+        (
+            bool(getattr(args, "pqc_status", False)),
+            bool(getattr(args, "pqc_encrypt", None)),
+            bool(getattr(args, "pqc_decrypt", None)),
+            bool(getattr(args, "pqc_sign", None)),
+            bool(getattr(args, "pqc_verify", None)),
+        )
+    )
+
+
+def _export_account_credentials(
+    export_path: str,
+    rows: list[dict[str, Any]],
+    *,
+    encrypt_pqc: bool = False,
+) -> None:
     abs_path = os.path.abspath(export_path)
     parent = os.path.dirname(abs_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    if abs_path.lower().endswith(".csv"):
+    if encrypt_pqc:
+        from app.utils import pqc_crypto
+
+        raw_json = json.dumps(rows, ensure_ascii=False, indent=2).encode("utf-8")
+        envelope = pqc_crypto.get_pqc_keystore().seal_bytes(
+            raw_json, context="mpt-accounts-export"
+        )
+        with open(abs_path, "w", encoding="utf-8") as fh:
+            json.dump(envelope, fh, ensure_ascii=False, indent=2)
+    elif abs_path.lower().endswith(".csv"):
         fields = [
             "account_id",
             "username",
@@ -2241,6 +2317,117 @@ def _export_account_credentials(export_path: str, rows: list[dict[str, Any]]) ->
             pass
 
 
+def _run_pqc_command(args: argparse.Namespace) -> int:
+    from app.utils import pqc_crypto
+
+    try:
+        if args.pqc_status:
+            status = pqc_crypto.get_pqc_status()
+            keys = pqc_crypto.get_pqc_keystore().get_public_bundle() if status["ready"] else None
+            print(
+                json.dumps(
+                    {
+                        "status": status,
+                        "key_ids": {
+                            "signing": keys["signing"]["key_id"],
+                            "vault": keys["vault"]["key_id"],
+                        }
+                        if keys
+                        else None,
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            return 0
+
+        ks = pqc_crypto.get_pqc_keystore()
+
+        if args.pqc_encrypt:
+            src = os.path.abspath(args.pqc_encrypt)
+            with open(src, "rb") as fh:
+                raw = fh.read()
+            envelope = ks.seal_bytes(raw, context=f"file:{os.path.basename(src)}")
+            out_path = os.path.abspath(args.pqc_out or f"{src}.pqc.json")
+            os.makedirs(os.path.dirname(out_path), exist_ok=True)
+            with open(out_path, "w", encoding="utf-8") as fh:
+                json.dump(envelope, fh, ensure_ascii=False, indent=2)
+            if os.name != "nt":
+                os.chmod(out_path, 0o600)
+            print(
+                json.dumps(
+                    {
+                        "encrypted": True,
+                        "algorithm": envelope["alg"],
+                        "key_id": envelope["key_id"],
+                        "output": out_path,
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            return 0
+
+        if args.pqc_decrypt:
+            src = os.path.abspath(args.pqc_decrypt)
+            with open(src, "r", encoding="utf-8") as fh:
+                envelope = json.load(fh)
+            plaintext = ks.open_bytes(envelope)
+            if args.pqc_out:
+                out_path = os.path.abspath(args.pqc_out)
+                os.makedirs(os.path.dirname(out_path), exist_ok=True)
+                with open(out_path, "wb") as fh:
+                    fh.write(plaintext)
+                if os.name != "nt":
+                    os.chmod(out_path, 0o600)
+                print(
+                    json.dumps(
+                        {"decrypted": True, "output": out_path, "bytes": len(plaintext)},
+                        ensure_ascii=False,
+                    )
+                )
+            else:
+                print(plaintext.decode("utf-8", errors="replace"))
+            return 0
+
+        if args.pqc_sign:
+            src = os.path.abspath(args.pqc_sign)
+            with open(src, "rb") as fh:
+                raw = fh.read()
+            sig_b64, key_id = ks.sign_mldsa65(raw)
+            print(
+                json.dumps(
+                    {
+                        "file": src,
+                        "algorithm": pqc_crypto.PQC_SIGN_ALG,
+                        "key_id": key_id,
+                        "sha3_512": pqc_crypto.sha3_512_hex(raw),
+                        "signature": sig_b64,
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            return 0
+
+        if args.pqc_verify:
+            if not args.pqc_sig:
+                logger.error("--pqc-sig is required with --pqc-verify")
+                return 2
+            src = os.path.abspath(args.pqc_verify)
+            with open(src, "rb") as fh:
+                raw = fh.read()
+            valid = ks.verify_mldsa65(raw, args.pqc_sig)
+            print(
+                json.dumps(
+                    {"file": src, "algorithm": pqc_crypto.PQC_SIGN_ALG, "valid": valid},
+                    ensure_ascii=False,
+                )
+            )
+            return 0 if valid else 1
+    except Exception as exc:
+        logger.error(f"PQC command failed: {exc}")
+        return 2
+    return 0
+
+
 def _run_account_command(args: argparse.Namespace) -> int:
     from app.services import accounts as account_service
 
@@ -2254,7 +2441,11 @@ def _run_account_command(args: argparse.Namespace) -> int:
                 email_domain=args.account_email_domain,
             )
             if args.accounts_export:
-                _export_account_credentials(args.accounts_export, created)
+                _export_account_credentials(
+                    args.accounts_export,
+                    created,
+                    encrypt_pqc=bool(getattr(args, "accounts_export_pqc", False)),
+                )
             print(
                 json.dumps(
                     {
@@ -2262,6 +2453,10 @@ def _run_account_command(args: argparse.Namespace) -> int:
                         "exported_to": os.path.abspath(args.accounts_export)
                         if args.accounts_export
                         else None,
+                        "pqc_encrypted": bool(
+                            args.accounts_export
+                            and getattr(args, "accounts_export_pqc", False)
+                        ),
                         "accounts": created,
                     },
                     ensure_ascii=False,
@@ -2278,7 +2473,11 @@ def _run_account_command(args: argparse.Namespace) -> int:
             )
             bundle = {**record.to_dict(), **creds}
             if args.accounts_export:
-                _export_account_credentials(args.accounts_export, [bundle])
+                _export_account_credentials(
+                    args.accounts_export,
+                    [bundle],
+                    encrypt_pqc=bool(getattr(args, "accounts_export_pqc", False)),
+                )
             print(json.dumps({"account": record.to_dict(), "credentials": creds}, ensure_ascii=False))
             return 0
 
@@ -2315,6 +2514,8 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
     configure_terminal_logger(sys.stderr, level=get_logging_options()[0], colorize=False)
     if _is_account_command(args):
         return _run_account_command(args)
+    if _is_pqc_command(args):
+        return _run_pqc_command(args)
     if args.batch_file:
         try:
             tasks = _build_batch_tasks(args)

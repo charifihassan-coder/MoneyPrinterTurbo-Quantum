@@ -1825,12 +1825,13 @@ def _render_brand(available_update: str | None = None):
         f"""
         <h1 class="mpt-brand">
             <span class="mpt-brand__name">MoneyPrinterTurbo</span>
+            <span class="mpt-brand__quantum-pill">Quantum</span>
             <a class="mpt-brand__version"
-               href="https://github.com/harry0703/MoneyPrinterTurbo"
+               href="https://github.com/charifihassan-coder/MoneyPrinterTurbo-Quantum"
                target="_blank"
                rel="noopener noreferrer"
-               aria-label="Open MoneyPrinterTurbo on GitHub"
-               title="Open project on GitHub">v{html.escape(str(config.project_version))}</a>
+               aria-label="Open MoneyPrinterTurbo Quantum on GitHub"
+               title="Open MoneyPrinterTurbo Quantum on GitHub">v{html.escape(str(config.project_version))}</a>
             {update_link}
         </h1>
         """,
@@ -6043,7 +6044,7 @@ def _render_script_settings(panel, params):
     """渲染文案设置并更新生成参数。"""
     with panel:
         with st.container(border=True):
-            st.write(tr("Video Script Settings"))
+            pro_ui.render_step_header(1, tr("Video Script Settings"))
             # 标签行需要容纳“配置大模型”入口，因此无法继续使用 text_area
             # 内置标签。把标签和输入框收进同一个字段容器后，可覆盖内部间距，
             # 同时让该字段与页面上的其它表单控件保持一致的外部节奏。
@@ -6251,7 +6252,7 @@ def _render_video_settings(panel, params):
     uploaded_files = []
     with panel:
         with st.container(border=True):
-            st.write(tr("Video Settings"))
+            pro_ui.render_step_header(2, tr("Video Settings"))
             video_concat_modes = [
                 (tr("Sequential"), "sequential"),
                 (tr("Random"), "random"),
@@ -8335,7 +8336,7 @@ def _render_audio_settings(panel, params):
     """渲染音频设置并返回上传音频与当前配音模式。"""
     with panel:
         with st.container(border=True):
-            st.write(tr("Audio Settings"))
+            pro_ui.render_step_header(3, tr("Audio Settings"))
 
             # 配音方式是音频设置的一级状态，负责明确区分自动配音、用户上传和无配音。
             # 旧配置没有 voice_mode 时，根据原 tts_server 的无配音哨兵保持兼容。
@@ -9055,7 +9056,7 @@ def _render_subtitle_settings(panel, params):
     """渲染字幕设置并更新生成参数。"""
     with panel:
         with st.container(border=True):
-            st.write(tr("Subtitle Settings"))
+            pro_ui.render_step_header(4, tr("Subtitle Settings"))
             st.session_state.setdefault(
                 "subtitle_enabled_checkbox",
                 _saved_ui_bool(
@@ -9930,8 +9931,7 @@ def _render_application():
         st.success(tr("Task Configuration Loaded"))
 
     ui_language = st.session_state.get("ui_language", "en")
-    pro_ui.render_preset_bar(ui_language, _set_runtime_config)
-    pro_ui.render_accounts_panel(ui_language, _set_runtime_config)
+    pro_ui.render_quickstart_strip(ui_language, _set_runtime_config)
 
     with st.container(key="main_settings_grid"):
         panel = st.columns(4)
@@ -9963,6 +9963,9 @@ def _render_application():
         uploaded_bgm_file,
         voice_mode,
     )
+
+    pro_ui.render_preset_bar(ui_language, _set_runtime_config)
+    pro_ui.render_accounts_panel(ui_language, _set_runtime_config)
 
     # 生成分支在启动后台线程前已经请求过保存。普通控件交互继续请求非阻塞保存；
     # 如果后台任务正在使用配置，配置层会在任务结束时自动应用并落盘最新值。

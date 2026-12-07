@@ -11,6 +11,7 @@ Provides:
 from __future__ import annotations
 
 import csv
+import html
 import io
 import json
 import os
@@ -107,6 +108,13 @@ _STRINGS: dict[str, dict[str, str]] = {
         "accounts_login_err": "Identifiant ou mot de passe invalide.",
         "accounts_signed_in_as": "Connecté en tant que **{user}** ({role})",
         "accounts_sign_out": "Déconnexion",
+        "quickstart_heading": "Démarrage rapide en 1 clic — Choisissez votre style",
+        "quickstart_pqc_pill": "🛡️ Post-Quantique actif · ML-KEM-768 + ML-DSA-65",
+        "quick_btn_tiktok_viral": "⚡ TikTok / Reels Viral (9:16)",
+        "quick_btn_youtube_shorts": "🚀 YouTube Shorts (9:16)",
+        "quick_btn_youtube_explainer": "🎬 YouTube 16:9 Studio",
+        "quick_btn_instagram_feed": "📸 Instagram Feed (4:5)",
+        "auth_subtitle": "Authentifiez-vous pour accéder à votre studio vidéo local.",
     },
     "en": {
         "auth_title": "Protected Workspace — MoneyPrinterTurbo",
@@ -190,6 +198,13 @@ _STRINGS: dict[str, dict[str, str]] = {
         "accounts_login_err": "Invalid username or password.",
         "accounts_signed_in_as": "Signed in as **{user}** ({role})",
         "accounts_sign_out": "Sign Out",
+        "quickstart_heading": "1-Click Quick Start — Pick your video style",
+        "quickstart_pqc_pill": "🛡️ Post-Quantum Ready · ML-KEM-768 + ML-DSA-65",
+        "quick_btn_tiktok_viral": "⚡ TikTok / Reels Viral (9:16)",
+        "quick_btn_youtube_shorts": "🚀 YouTube Shorts (9:16)",
+        "quick_btn_youtube_explainer": "🎬 YouTube 16:9 Studio",
+        "quick_btn_instagram_feed": "📸 Instagram Feed (4:5)",
+        "auth_subtitle": "Sign in to unlock your local AI video studio.",
     },
     "zh": {
         "auth_title": "受保护的工作台 — MoneyPrinterTurbo",
@@ -273,6 +288,13 @@ _STRINGS: dict[str, dict[str, str]] = {
         "accounts_login_err": "用户名或密码无效。",
         "accounts_signed_in_as": "当前账号：**{user}** ({role})",
         "accounts_sign_out": "退出登录",
+        "quickstart_heading": "一键快速开始 — 选择创作风格",
+        "quickstart_pqc_pill": "🛡️ 后量子加密就绪 · ML-KEM-768 + ML-DSA-65",
+        "quick_btn_tiktok_viral": "⚡ TikTok / Reels 爆款 (9:16)",
+        "quick_btn_youtube_shorts": "🚀 YouTube Shorts (9:16)",
+        "quick_btn_youtube_explainer": "🎬 YouTube 16:9 横屏",
+        "quick_btn_instagram_feed": "📸 Instagram 信息流 (4:5)",
+        "auth_subtitle": "请登录以访问您的本地 AI 视频创作工作台。",
     },
 }
 
@@ -295,6 +317,19 @@ def _accounts_auth_is_enabled() -> bool:
     return bool(config.ui.get("accounts_auth_enabled", False))
 
 
+def render_step_header(step_num: int, title: str) -> None:
+    """Render a numbered Obsidian Studio card header (01..04)."""
+    idx = max(1, min(4, int(step_num)))
+    safe_title = html.escape(str(title))
+    st.markdown(
+        f'<div class="mpt-step-header">'
+        f'<span class="mpt-step-num mpt-step-num--{idx}">0{idx}</span>'
+        f'<span class="mpt-step-title">{safe_title}</span>'
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+
 def render_webui_auth_gate(ui_language: str) -> bool:
     """Enforce optional WebUI protection via workspace password and/or local SQLite accounts.
 
@@ -309,7 +344,13 @@ def render_webui_auth_gate(ui_language: str) -> bool:
     if st.session_state.get("mpt_webui_authenticated") is True:
         return True
 
-    st.subheader(t(ui_language, "auth_title"))
+    st.markdown(
+        f'<div class="mpt-auth-hero">'
+        f'<h2>🔒 {html.escape(t(ui_language, "auth_title"))}</h2>'
+        f'<p>{html.escape(t(ui_language, "auth_subtitle"))}</p>'
+        f"</div>",
+        unsafe_allow_html=True,
+    )
 
     if accounts_auth and not configured_pw:
         username = st.text_input(
@@ -709,6 +750,67 @@ def _apply_preset_settings(
             st.session_state[widget_key] = val
 
 
+def _queue_preset_application(
+    settings: dict[str, Any], label: str, ui_language: str
+) -> None:
+    st.session_state["mpt_pending_pro_preset"] = {
+        "settings": dict(settings),
+        "label": label,
+        "ui_language": ui_language,
+    }
+
+
+def apply_pending_preset(ui_language: str, set_runtime_config) -> None:
+    """Apply any queued preset BEFORE main studio widgets are instantiated."""
+    pending = st.session_state.pop("mpt_pending_pro_preset", None)
+    if not isinstance(pending, dict):
+        return
+    settings = pending.get("settings")
+    if isinstance(settings, dict):
+        _apply_preset_settings(
+            settings,
+            set_runtime_config,
+            ui_language=pending.get("ui_language") or ui_language,
+        )
+        label = str(pending.get("label") or "")
+        if label:
+            st.toast(t(ui_language, "preset_applied", name=label))
+
+
+def render_quickstart_strip(ui_language: str, set_runtime_config) -> None:
+    """Render an immediately visible 4-button 1-click creator format bar above the studio grid."""
+    apply_pending_preset(ui_language, set_runtime_config)
+    pqc_ok = bool(pqc_crypto.get_pqc_status().get("ready"))
+    hint_html = (
+        f'<span class="mpt-quickstart-hint">{html.escape(t(ui_language, "quickstart_pqc_pill"))}</span>'
+        if pqc_ok
+        else ""
+    )
+    st.markdown(
+        f'<div class="mpt-quickstart-label">'
+        f'<span>✨ {html.escape(t(ui_language, "quickstart_heading"))}</span>'
+        f"{hint_html}"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+    quick_ids = ("tiktok_viral", "youtube_shorts", "youtube_explainer", "instagram_feed")
+    cols = st.columns(4, gap="small")
+    for col, pid in zip(cols, quick_ids):
+        with col:
+            with st.container(key=f"quick_preset_{pid}"):
+                if st.button(
+                    t(ui_language, f"quick_btn_{pid}"),
+                    key=f"quick_preset_btn_{pid}",
+                    width="stretch",
+                ):
+                    _queue_preset_application(
+                        presets.BUILTIN_PRESETS[pid]["settings"],
+                        presets.preset_label(pid, ui_language),
+                        ui_language,
+                    )
+                    st.rerun()
+
+
 def render_preset_bar(ui_language: str, set_runtime_config) -> None:
     """Render a compact 1-click Creator Preset & Local Profile selector bar."""
     user_profiles = presets.list_user_profiles()
@@ -740,22 +842,20 @@ def render_preset_bar(ui_language: str, set_runtime_config) -> None:
         ):
             if chosen.startswith("builtin:"):
                 pid = chosen.removeprefix("builtin:")
-                _apply_preset_settings(
+                _queue_preset_application(
                     presets.BUILTIN_PRESETS[pid]["settings"],
-                    set_runtime_config,
-                    ui_language=ui_language,
+                    presets.preset_label(pid, ui_language),
+                    ui_language,
                 )
-                st.toast(t(ui_language, "preset_applied", name=presets.preset_label(pid, ui_language)))
                 st.rerun()
             elif chosen.startswith("user:"):
                 pname = chosen.removeprefix("user:")
                 if pname in user_profiles:
-                    _apply_preset_settings(
+                    _queue_preset_application(
                         user_profiles[pname],
-                        set_runtime_config,
-                        ui_language=ui_language,
+                        pname,
+                        ui_language,
                     )
-                    st.toast(t(ui_language, "preset_applied", name=pname))
                     st.rerun()
 
         new_name = c3.text_input(
@@ -1023,24 +1123,42 @@ def render_live_subtitle_preview_panel(ui_language: str, params) -> None:
 
 
 def render_preflight_summary_bar(ui_language: str, params) -> None:
-    """Display a clean one-line summary of active pipeline configuration before Generate."""
-    llm_provider = config.app.get("llm_provider", "openai")
-    codec = config.app.get("video_codec", "libx264")
-    aspect_val = getattr(params.video_aspect, "value", str(params.video_aspect or "9:16"))
+    """Display a sleek visual chip dock summarizing active pipeline configuration before Generate."""
+    llm_provider = html.escape(str(config.app.get("llm_provider", "openai")))
+    codec = html.escape(str(config.app.get("video_codec", "libx264") or "libx264"))
+    aspect_val = html.escape(
+        str(getattr(params.video_aspect, "value", str(params.video_aspect or "9:16")))
+    )
+    fit_val = html.escape(
+        str(getattr(params.video_fit_mode, "value", params.video_fit_mode))
+    )
+    source_val = html.escape(str(params.video_source))
     audio_badges = []
     if getattr(params, "audio_ducking_enabled", False):
         audio_badges.append("Ducking")
     if getattr(params, "audio_loudnorm_enabled", False):
         audio_badges.append("-14 LUFS")
-    audio_tag = " + ".join(audio_badges) if audio_badges else "Standard"
-    sub_tag = (
-        f"{params.subtitle_display_mode} ({params.subtitle_position})"
+    audio_tag = html.escape(" + ".join(audio_badges) if audio_badges else "Standard")
+    sub_tag = html.escape(
+        f"{params.subtitle_display_mode} · {params.subtitle_position}"
         if params.subtitle_enabled
         else "Off"
     )
-    st.caption(
-        f"**{t(ui_language, 'preflight_title')}:** "
-        f"LLM `{llm_provider}` · Source `{params.video_source}` · "
-        f"Format `{aspect_val}` (`{getattr(params.video_fit_mode, 'value', params.video_fit_mode)}`) · "
-        f"Codec `{codec}` · Audio `{audio_tag}` · Subtitles `{sub_tag}`"
+    pqc_chip = (
+        '<span class="mpt-chip mpt-chip--emerald">🛡️ PQC FIPS 203/204</span>'
+        if pqc_crypto.get_pqc_status().get("ready")
+        else ""
+    )
+    st.markdown(
+        f'<div class="mpt-preflight-dock">'
+        f'<span class="mpt-preflight-title">{html.escape(t(ui_language, "preflight_title"))}</span>'
+        f'<span class="mpt-chip mpt-chip--cyan">LLM · {llm_provider}</span>'
+        f'<span class="mpt-chip">Source · {source_val}</span>'
+        f'<span class="mpt-chip mpt-chip--violet">{aspect_val} · {fit_val}</span>'
+        f'<span class="mpt-chip">Codec · {codec}</span>'
+        f'<span class="mpt-chip mpt-chip--amber">Audio · {audio_tag}</span>'
+        f'<span class="mpt-chip">Captions · {sub_tag}</span>'
+        f"{pqc_chip}"
+        f"</div>",
+        unsafe_allow_html=True,
     )

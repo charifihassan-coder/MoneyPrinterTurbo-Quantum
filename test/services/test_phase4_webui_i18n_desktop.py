@@ -189,6 +189,12 @@ def test_pro_ui_french_webui_renders_presets_preview_and_auth_gate(tmp_path):
         assert test_ui.get("audio_loudnorm_enabled") is True
         assert test_ui.get("script_preset") == "viral_hook"
 
+        # Clicking an instant top Quick-Start preset button applies immediately in 1 click.
+        _widget_by_key(app.button, "quick_preset_btn_youtube_shorts").click().run()
+        assert not app.exception
+        assert test_ui.get("subtitle_position") == "shorts_safe"
+        assert test_ui.get("script_preset") == "listicle"
+
 
 def test_claude_code_cli_path_is_locked_in_settings_by_default(monkeypatch):
     monkeypatch.delenv("MPT_ALLOW_CUSTOM_CLAUDE_CLI", raising=False)

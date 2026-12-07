@@ -1,98 +1,113 @@
 /* ==========================================================================
-   MoneyPrinterTurbo Quantum — Obsidian Studio UI Design System
+   MoneyPrinterTurbo Quantum — Apple Human Interface Design System (Light)
    ========================================================================== */
 
 :root {
-    --mpt-bg: #070b14;
-    --mpt-surface: rgba(15, 23, 42, 0.82);
-    --mpt-surface-elev: rgba(20, 30, 52, 0.92);
-    --mpt-border: rgba(148, 163, 184, 0.16);
-    --mpt-border-hover: rgba(34, 211, 238, 0.42);
-    --mpt-cyan: #22d3ee;
-    --mpt-emerald: #10b981;
-    --mpt-violet: #8b5cf6;
-    --mpt-amber: #fbbf24;
-    --mpt-text: #f1f5f9;
-    --mpt-muted: #94a3b8;
+    --apple-canvas: #f5f5f7;
+    --apple-surface: #ffffff;
+    --apple-surface-glass: rgba(255, 255, 255, 0.78);
+    --apple-fill: #f2f2f7;
+    --apple-ink: #1d1d1f;
+    --apple-ink-secondary: #6e6e73;
+    --apple-ink-tertiary: #86868b;
+    --apple-border: rgba(0, 0, 0, 0.06);
+    --apple-border-strong: #d2d2d7;
+    --apple-blue: #0071e3;
+    --apple-blue-hover: #0077ed;
+    --apple-blue-active: #0066cc;
+    --apple-indigo: #5856d6;
+    --apple-orange: #ff9500;
+    --apple-green: #34c759;
+    --apple-green-ink: #1e7e34;
+    --apple-red: #ff3b30;
+    --apple-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.025);
+    --apple-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03), 0 8px 24px rgba(0, 0, 0, 0.04);
+    --apple-shadow-card-hover: 0 2px 6px rgba(0, 0, 0, 0.04), 0 14px 32px rgba(0, 0, 0, 0.065);
+    --apple-shadow-sheet: 0 12px 40px rgba(0, 0, 0, 0.09);
+    --apple-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+        "Helvetica Neue", system-ui, sans-serif;
+}
+
+.stApp,
+.stApp * {
+    font-family: var(--apple-font);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
 }
 
 .stApp {
-    background:
-        radial-gradient(960px 520px at 8% -4%, rgba(34, 211, 238, 0.11), transparent 60%),
-        radial-gradient(860px 540px at 94% 6%, rgba(16, 185, 129, 0.09), transparent 58%),
-        radial-gradient(720px 480px at 52% 100%, rgba(139, 92, 246, 0.08), transparent 62%),
-        var(--mpt-bg) !important;
-    color: var(--mpt-text) !important;
+    background: linear-gradient(180deg, #fbfbfd 0%, var(--apple-canvas) 180px, var(--apple-canvas) 100%) !important;
+    color: var(--apple-ink) !important;
 }
 
 div[data-testid="stMainBlockContainer"] {
-    max-width: 1620px !important;
-    padding-top: 0.9rem !important;
-    padding-bottom: 3rem !important;
+    max-width: 1580px !important;
+    padding-top: 0.95rem !important;
+    padding-bottom: 3.25rem !important;
     padding-left: 1.75rem !important;
     padding-right: 1.75rem !important;
 }
 
-/* Brand Header */
+/* Brand Header — Crisp Apple SF Pro Lockup */
 .mpt-brand__name {
     min-width: 0;
-    font-size: 2.15rem;
-    font-weight: 800 !important;
-    letter-spacing: -0.03em !important;
-    background: linear-gradient(100deg, #ffffff 15%, #a5f3fc 68%, #34d399 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
+    font-size: 1.85rem;
+    font-weight: 700 !important;
+    letter-spacing: -0.028em !important;
+    color: var(--apple-ink) !important;
     white-space: nowrap;
 }
 
 .mpt-brand__quantum-pill {
     display: inline-flex;
     align-items: center;
-    padding: 0.16rem 0.55rem;
+    padding: 0.16rem 0.56rem;
     border-radius: 999px;
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: #6ee7b7;
-    background: rgba(16, 185, 129, 0.14);
-    border: 1px solid rgba(16, 185, 129, 0.36);
+    color: var(--apple-blue-active);
+    background: rgba(0, 113, 227, 0.1);
+    border: 1px solid rgba(0, 113, 227, 0.16);
     vertical-align: middle;
 }
 
-/* Top bar subtle glass surface */
+/* Top Bar — macOS Translucent Frosted Glass */
 div[class*="st-key-top_bar"] {
-    padding: 0.45rem 0.9rem 0.65rem 0.9rem;
-    margin-bottom: 0.6rem;
-    border-radius: 16px;
-    background: rgba(15, 23, 42, 0.62);
-    border: 1px solid var(--mpt-border);
-    backdrop-filter: blur(12px);
+    padding: 0.55rem 1rem 0.65rem 1rem;
+    margin-bottom: 0.85rem;
+    border-radius: 18px;
+    background: var(--apple-surface-glass);
+    border: 1px solid var(--apple-border);
+    box-shadow: var(--apple-shadow-sm);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
 }
 
-/* 4-Column Main Studio Step Cards */
+/* 4-Column Main Studio Cards — Elevated Apple Bento Surfaces */
 div[class*="st-key-main_settings_grid"] div[data-testid="stVerticalBlockBorderWrapper"] {
-    border-radius: 18px !important;
-    border: 1px solid var(--mpt-border) !important;
-    background: linear-gradient(180deg, rgba(17, 26, 46, 0.92), rgba(11, 17, 32, 0.92)) !important;
-    box-shadow: 0 12px 32px rgba(2, 6, 23, 0.42) !important;
-    padding: 1.05rem 1.15rem 1.25rem 1.15rem !important;
-    transition: border-color 180ms ease, box-shadow 180ms ease;
+    border-radius: 20px !important;
+    border: 1px solid var(--apple-border) !important;
+    background: var(--apple-surface) !important;
+    box-shadow: var(--apple-shadow-card) !important;
+    padding: 1.15rem 1.25rem 1.35rem 1.25rem !important;
+    transition: border-color 180ms ease, box-shadow 200ms ease, transform 200ms ease;
 }
 
 div[class*="st-key-main_settings_grid"] div[data-testid="stVerticalBlockBorderWrapper"]:hover {
-    border-color: var(--mpt-border-hover) !important;
-    box-shadow: 0 14px 36px rgba(2, 6, 23, 0.55), 0 0 0 1px rgba(34, 211, 238, 0.12) !important;
+    border-color: rgba(0, 0, 0, 0.1) !important;
+    box-shadow: var(--apple-shadow-card-hover) !important;
 }
 
 /* Numbered Step Card Headers */
 .mpt-step-header {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
-    padding-bottom: 0.65rem;
-    margin-bottom: 0.45rem;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+    gap: 0.62rem;
+    padding-bottom: 0.72rem;
+    margin-bottom: 0.55rem;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
 }
 
 .mpt-step-num {
@@ -102,154 +117,247 @@ div[class*="st-key-main_settings_grid"] div[data-testid="stVerticalBlockBorderWr
     width: 1.65rem;
     height: 1.65rem;
     border-radius: 8px;
-    font-size: 0.78rem;
-    font-weight: 800;
-    letter-spacing: 0.02em;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
     flex: 0 0 auto;
 }
 
-.mpt-step-num--1 { background: rgba(34, 211, 238, 0.16); color: #67e8f9; border: 1px solid rgba(34, 211, 238, 0.4); }
-.mpt-step-num--2 { background: rgba(139, 92, 246, 0.18); color: #c4b5fd; border: 1px solid rgba(139, 92, 246, 0.42); }
-.mpt-step-num--3 { background: rgba(251, 191, 36, 0.16); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.4); }
-.mpt-step-num--4 { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.42); }
+.mpt-step-num--1 { background: rgba(0, 113, 227, 0.11); color: #0071e3; }
+.mpt-step-num--2 { background: rgba(88, 86, 214, 0.11); color: #5856d6; }
+.mpt-step-num--3 { background: rgba(255, 149, 0, 0.13); color: #c46a00; }
+.mpt-step-num--4 { background: rgba(52, 199, 89, 0.13); color: #1e7e34; }
 
 .mpt-step-title {
-    font-size: 1rem;
-    font-weight: 700;
-    color: #f8fafc;
-    letter-spacing: -0.01em;
+    font-size: 0.98rem;
+    font-weight: 600;
+    color: var(--apple-ink);
+    letter-spacing: -0.015em;
 }
 
-/* Quick-Start Preset Strip */
+/* Quick-Start Format Selector Strip */
 .mpt-quickstart-label {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
-    margin: 0.15rem 0 0.45rem 0;
-    font-size: 0.84rem;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    margin: 0.15rem 0 0.55rem 0;
+    font-size: 0.8125rem;
     font-weight: 600;
-    color: var(--mpt-muted);
+    color: var(--apple-ink-secondary);
+    letter-spacing: -0.005em;
 }
 
 .mpt-quickstart-hint {
-    font-size: 0.78rem;
-    font-weight: 500;
-    color: #6ee7b7;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    padding: 0.22rem 0.68rem;
+    border-radius: 999px;
+    font-size: 0.73rem;
+    font-weight: 600;
+    color: var(--apple-green-ink);
+    background: rgba(52, 199, 89, 0.12);
+    border: 1px solid rgba(52, 199, 89, 0.22);
+}
+
+.mpt-quickstart-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--apple-green);
+    display: inline-block;
+    flex: 0 0 auto;
 }
 
 div[class*="st-key-quick_preset_"] button {
-    border-radius: 12px !important;
-    border: 1px solid rgba(148, 163, 184, 0.18) !important;
-    background: linear-gradient(135deg, rgba(17, 27, 48, 0.92), rgba(15, 23, 42, 0.85)) !important;
-    color: #e2e8f0 !important;
+    border-radius: 14px !important;
+    border: 1px solid rgba(0, 0, 0, 0.07) !important;
+    background: var(--apple-surface) !important;
+    color: var(--apple-ink) !important;
     font-weight: 600 !important;
-    padding: 0.55rem 0.85rem !important;
-    transition: transform 140ms ease, border-color 140ms ease, background 140ms ease !important;
+    font-size: 0.86rem !important;
+    padding: 0.62rem 0.9rem !important;
+    box-shadow: var(--apple-shadow-sm) !important;
+    transition: transform 140ms ease, border-color 140ms ease, background 140ms ease, box-shadow 140ms ease, color 140ms ease !important;
+}
+
+div[class*="st-key-quick_preset_"] button p {
+    color: var(--apple-ink) !important;
+    font-weight: 600 !important;
 }
 
 div[class*="st-key-quick_preset_"] button:hover {
     transform: translateY(-1px) !important;
-    border-color: rgba(34, 211, 238, 0.55) !important;
-    background: linear-gradient(135deg, rgba(22, 37, 64, 0.98), rgba(16, 32, 56, 0.94)) !important;
-    color: #ffffff !important;
+    border-color: rgba(0, 113, 227, 0.45) !important;
+    background: #f5faff !important;
+    box-shadow: 0 4px 14px rgba(0, 113, 227, 0.1) !important;
 }
 
-/* Refined Inputs, Textareas, Selectboxes */
+div[class*="st-key-quick_preset_"] button:hover p {
+    color: var(--apple-blue-active) !important;
+}
+
+div[class*="st-key-quick_preset_"] button:active {
+    transform: scale(0.985) !important;
+}
+
+/* Widget Labels */
+label[data-testid="stWidgetLabel"] p {
+    color: var(--apple-ink) !important;
+    font-size: 0.84rem !important;
+    font-weight: 500 !important;
+}
+
+/* macOS Inputs, Textareas, Selectboxes */
 div[data-baseweb="input"] > div,
 div[data-baseweb="textarea"] > div,
 div[data-baseweb="select"] > div {
     border-radius: 10px !important;
-    border-color: rgba(148, 163, 184, 0.2) !important;
-    background-color: rgba(9, 14, 28, 0.78) !important;
-    transition: border-color 150ms ease, box-shadow 150ms ease !important;
+    border: 1px solid var(--apple-border-strong) !important;
+    background-color: #fbfbfd !important;
+    color: var(--apple-ink) !important;
+    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease !important;
+}
+
+div[data-baseweb="input"] > div:hover,
+div[data-baseweb="textarea"] > div:hover,
+div[data-baseweb="select"] > div:hover {
+    border-color: #aeaeb2 !important;
+    background-color: var(--apple-surface) !important;
 }
 
 div[data-baseweb="input"] > div:focus-within,
 div[data-baseweb="textarea"] > div:focus-within,
 div[data-baseweb="select"] > div:focus-within {
-    border-color: var(--mpt-cyan) !important;
-    box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.22) !important;
+    border-color: var(--apple-blue) !important;
+    background-color: var(--apple-surface) !important;
+    box-shadow: 0 0 0 3.5px rgba(0, 113, 227, 0.18) !important;
 }
 
-/* Styled Expanders */
+/* Apple Segmented Control Track */
+div[class*="st-key-voice_mode_control"] [role="radiogroup"] {
+    background: var(--apple-fill) !important;
+    padding: 3px !important;
+    border-radius: 11px !important;
+    border: 1px solid rgba(0, 0, 0, 0.04) !important;
+}
+
+div[class*="st-key-voice_mode_control"] [role="radiogroup"] > button {
+    border-radius: 8px !important;
+    border: 0 !important;
+}
+
+/* Elevated Apple Expanders */
 div[data-testid="stExpander"] details {
-    border-radius: 14px !important;
-    border: 1px solid var(--mpt-border) !important;
-    background: rgba(13, 20, 38, 0.76) !important;
+    border-radius: 16px !important;
+    border: 1px solid var(--apple-border) !important;
+    background: var(--apple-surface) !important;
+    box-shadow: var(--apple-shadow-sm) !important;
     overflow: hidden;
 }
 
 div[data-testid="stExpander"] details > summary {
-    padding: 0.65rem 1rem !important;
+    padding: 0.72rem 1.05rem !important;
     font-weight: 600 !important;
-    color: #e2e8f0 !important;
+    color: var(--apple-ink) !important;
 }
 
 div[data-testid="stExpander"] details > summary:hover {
-    background: rgba(34, 211, 238, 0.06) !important;
+    background: rgba(0, 0, 0, 0.024) !important;
 }
 
-/* Primary CTA Buttons — Electric Cyan to Emerald */
+/* Primary CTA Buttons — Authentic Apple System Blue */
 button[kind="primary"] {
-    background: linear-gradient(100deg, #22d3ee 0%, #10b981 100%) !important;
-    color: #04101b !important;
+    background: var(--apple-blue) !important;
+    color: #ffffff !important;
     border: 0 !important;
     border-radius: 12px !important;
-    font-weight: 700 !important;
-    letter-spacing: 0.01em !important;
-    box-shadow: 0 6px 22px rgba(34, 211, 238, 0.24) !important;
-    transition: transform 140ms ease, box-shadow 140ms ease, filter 140ms ease !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.01em !important;
+    box-shadow: 0 2px 8px rgba(0, 113, 227, 0.24) !important;
+    transition: background 140ms ease, transform 140ms ease, box-shadow 140ms ease !important;
 }
 
 button[kind="primary"] p {
-    color: #04101b !important;
-    font-weight: 700 !important;
+    color: #ffffff !important;
+    font-weight: 600 !important;
 }
 
 button[kind="primary"]:hover:not(:disabled) {
+    background: var(--apple-blue-hover) !important;
     transform: translateY(-1px) !important;
-    filter: brightness(1.06) !important;
-    box-shadow: 0 10px 28px rgba(16, 185, 129, 0.34) !important;
+    box-shadow: 0 6px 18px rgba(0, 113, 227, 0.3) !important;
+}
+
+button[kind="primary"]:active:not(:disabled) {
+    background: var(--apple-blue-active) !important;
+    transform: scale(0.99) !important;
+    box-shadow: 0 2px 6px rgba(0, 113, 227, 0.22) !important;
 }
 
 button[kind="primary"]:disabled {
-    opacity: 0.45 !important;
+    opacity: 0.4 !important;
     box-shadow: none !important;
 }
 
-/* Secondary Buttons */
+/* Hero Generate Video Pill CTA (Apple.com signature pill) */
+div[class*="st-key-generate_video_button"] button {
+    min-height: 3.15rem !important;
+    border-radius: 999px !important;
+    font-size: 1rem !important;
+    letter-spacing: -0.01em !important;
+}
+
+/* Secondary Buttons — Crisp macOS White Controls */
 button[kind="secondary"] {
     border-radius: 10px !important;
-    border: 1px solid rgba(148, 163, 184, 0.22) !important;
-    background: rgba(15, 23, 42, 0.78) !important;
-    transition: border-color 140ms ease, background 140ms ease !important;
+    border: 1px solid var(--apple-border-strong) !important;
+    background: var(--apple-surface) !important;
+    color: var(--apple-ink) !important;
+    font-weight: 500 !important;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+    transition: border-color 140ms ease, background 140ms ease, transform 120ms ease !important;
+}
+
+button[kind="secondary"] p {
+    color: var(--apple-ink) !important;
+    font-weight: 500 !important;
 }
 
 button[kind="secondary"]:hover:not(:disabled) {
-    border-color: rgba(34, 211, 238, 0.45) !important;
-    background: rgba(23, 35, 62, 0.92) !important;
+    border-color: #b8b8bf !important;
+    background: #f5f5f7 !important;
 }
 
-/* Visual Pre-Flight Studio Dock */
+button[kind="secondary"]:active:not(:disabled) {
+    background: #e8e8ed !important;
+    transform: scale(0.99) !important;
+}
+
+/* Frosted White Pre-Flight Studio Dock */
 .mpt-preflight-dock {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.7rem 1rem;
-    margin: 0.4rem 0 0.7rem 0;
-    border-radius: 14px;
-    background: linear-gradient(90deg, rgba(15, 23, 42, 0.88), rgba(10, 26, 36, 0.85));
-    border: 1px solid rgba(34, 211, 238, 0.22);
+    gap: 0.45rem;
+    padding: 0.72rem 1.05rem;
+    margin: 0.5rem 0 0.85rem 0;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: saturate(180%) blur(16px);
+    -webkit-backdrop-filter: saturate(180%) blur(16px);
+    border: 1px solid var(--apple-border);
+    box-shadow: var(--apple-shadow-sm);
 }
 
 .mpt-preflight-title {
-    font-size: 0.78rem;
-    font-weight: 700;
+    font-size: 0.73rem;
+    font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: #94a3b8;
+    letter-spacing: 0.05em;
+    color: var(--apple-ink-secondary);
     margin-right: 0.25rem;
 }
 
@@ -257,48 +365,76 @@ button[kind="secondary"]:hover:not(:disabled) {
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
-    padding: 0.2rem 0.62rem;
+    padding: 0.22rem 0.65rem;
     border-radius: 999px;
-    font-size: 0.78rem;
-    font-weight: 600;
-    background: rgba(30, 41, 59, 0.85);
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    color: #e2e8f0;
+    font-size: 0.76rem;
+    font-weight: 550;
+    background: var(--apple-fill);
+    border: 1px solid rgba(0, 0, 0, 0.045);
+    color: var(--apple-ink);
 }
 
-.mpt-chip--cyan { background: rgba(34, 211, 238, 0.12); border-color: rgba(34, 211, 238, 0.35); color: #a5f3fc; }
-.mpt-chip--emerald { background: rgba(16, 185, 129, 0.13); border-color: rgba(16, 185, 129, 0.38); color: #6ee7b7; }
-.mpt-chip--violet { background: rgba(139, 92, 246, 0.14); border-color: rgba(139, 92, 246, 0.38); color: #ddd6fe; }
-.mpt-chip--amber { background: rgba(251, 191, 36, 0.13); border-color: rgba(251, 191, 36, 0.36); color: #fde68a; }
+.mpt-chip--cyan,
+.mpt-chip--blue {
+    background: rgba(0, 113, 227, 0.09);
+    border-color: rgba(0, 113, 227, 0.16);
+    color: #0066cc;
+}
 
-/* Auth Gate Card */
+.mpt-chip--emerald,
+.mpt-chip--green {
+    background: rgba(52, 199, 89, 0.11);
+    border-color: rgba(52, 199, 89, 0.22);
+    color: #1e7e34;
+}
+
+.mpt-chip--violet,
+.mpt-chip--indigo {
+    background: rgba(88, 86, 214, 0.1);
+    border-color: rgba(88, 86, 214, 0.18);
+    color: #4a48b8;
+}
+
+.mpt-chip--amber,
+.mpt-chip--orange {
+    background: rgba(255, 149, 0, 0.12);
+    border-color: rgba(255, 149, 0, 0.22);
+    color: #b85d00;
+}
+
+/* Popovers & Modal Sheets — macOS Elevated Surfaces */
+div[data-testid="stPopoverBody"],
+div[data-testid="stDialog"] > div {
+    border-radius: 20px !important;
+    border: 1px solid rgba(0, 0, 0, 0.08) !important;
+    background: var(--apple-surface) !important;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.13) !important;
+}
+
+/* Auth Gate Card — macOS Sign-In Sheet */
 .mpt-auth-hero {
-    max-width: 460px;
-    margin: 3.5rem auto 1rem auto;
-    padding: 1.5rem 1.75rem;
-    border-radius: 18px;
-    background: linear-gradient(180deg, rgba(17, 26, 46, 0.94), rgba(10, 16, 30, 0.94));
-    border: 1px solid rgba(34, 211, 238, 0.3);
-    box-shadow: 0 20px 50px rgba(2, 6, 23, 0.6);
+    max-width: 440px;
+    margin: 3.5rem auto 1.25rem auto;
+    padding: 1.75rem 2rem;
+    border-radius: 22px;
+    background: var(--apple-surface);
+    border: 1px solid var(--apple-border);
+    box-shadow: var(--apple-shadow-sheet);
     text-align: center;
 }
 
 .mpt-auth-hero h2 {
-    margin: 0 0 0.35rem 0;
-    font-size: 1.35rem;
-    color: #f8fafc;
+    margin: 0 0 0.4rem 0;
+    font-size: 1.3rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--apple-ink);
 }
 
 .mpt-auth-hero p {
     margin: 0;
     font-size: 0.86rem;
-    color: #94a3b8;
-}
-
-/* Big Generate CTA height polish */
-div[class*="st-key-generate_video_button"] button {
-    min-height: 3.1rem !important;
-    font-size: 1.02rem !important;
+    color: var(--apple-ink-secondary);
 }
 
 header[data-testid="stHeader"],
@@ -355,14 +491,14 @@ div[class*="st-key-video_subject_label_row"] button {
     padding: 0 !important;
     border: 0 !important;
     background: transparent !important;
-    color: var(--st-link-color, #0068c9) !important;
+    color: var(--apple-blue-active, #0066cc) !important;
     font-size: 0.8rem !important;
     line-height: 1.25rem !important;
 }
 
 div[class*="st-key-video_subject_label_row"] button p {
     margin: 0 !important;
-    color: var(--st-link-color, #0068c9) !important;
+    color: var(--apple-blue-active, #0066cc) !important;
     font-size: 0.8rem !important;
     line-height: 1.25rem !important;
 }
@@ -415,41 +551,41 @@ div[class*="st-key-voice_mode_control"] [role="radiogroup"] > button p {
 
 .mpt-brand__name {
     min-width: 0;
-    font-size: 2.15rem;
-    font-weight: 800;
-    letter-spacing: -0.03em;
+    font-size: 1.85rem;
+    font-weight: 700;
+    letter-spacing: -0.028em;
+    color: var(--apple-ink);
     white-space: nowrap;
 }
 
 .mpt-brand__version {
     flex: 0 0 auto;
-    font-size: 1rem;
-    font-weight: 600;
-    color: inherit !important;
-    opacity: 0.72;
+    font-size: 0.88rem;
+    font-weight: 500;
+    color: var(--apple-ink-secondary) !important;
     text-decoration: none !important;
     white-space: nowrap;
 }
 
 .mpt-brand__version:hover {
-    color: inherit !important;
-    opacity: 1;
+    color: var(--apple-ink) !important;
     text-decoration: underline !important;
     text-underline-offset: 0.18em;
 }
 
 .mpt-brand__version:focus-visible {
-    outline: 2px solid rgba(255, 75, 75, 0.48);
+    outline: 2px solid rgba(0, 113, 227, 0.45);
     outline-offset: 2px;
+    border-radius: 4px;
 }
 
 /* 新版本提醒只在确有正式版本更新时出现。使用文字链接而不是按钮或横幅，
    让它保持可发现性，同时不抢占项目标题和主要操作入口的视觉层级。 */
 .mpt-brand__update {
     flex: 0 0 auto;
-    font-size: 0.875rem;
+    font-size: 0.82rem;
     font-weight: 600;
-    color: #d94848 !important;
+    color: #d70015 !important;
     text-decoration: none !important;
     white-space: nowrap;
 }
@@ -460,14 +596,9 @@ div[class*="st-key-voice_mode_control"] [role="radiogroup"] > button p {
 }
 
 .mpt-brand__update:focus-visible {
-    outline: 2px solid rgba(255, 75, 75, 0.48);
+    outline: 2px solid rgba(0, 113, 227, 0.45);
     outline-offset: 2px;
-}
-
-@media (prefers-color-scheme: dark) {
-    .mpt-brand__update {
-        color: #ff6b6b !important;
-    }
+    border-radius: 4px;
 }
 
 /* Streamlit 会自动给 h1 追加一个标题锚点。品牌区已有版本号项目链接，额外的
@@ -544,8 +675,9 @@ div[class*="st-key-voice_mode_control"] [role="radiogroup"] > button p {
    避免与紧邻的 AI 生成按钮形成两个连续大按钮的视觉干扰。 */
 div[class*="st-key-advanced_settings_"] details {
     border: 0 !important;
-    border-radius: 4px !important;
+    border-radius: 10px !important;
     background: transparent !important;
+    box-shadow: none !important;
 }
 
 div[class*="st-key-advanced_settings_"] details > summary {
@@ -696,11 +828,11 @@ div[class*="st-key-task_row_"] button[kind="secondary"] p {
    避免下拉内容和标题被裁切，真正的宽屏才恢复四列。 */
 @media (min-width: 701px) and (max-width: 1500px) {
     .mpt-brand__name {
-        font-size: 2.25rem;
+        font-size: 1.78rem;
     }
 
     .mpt-brand__version {
-        font-size: 0.875rem;
+        font-size: 0.85rem;
     }
 
     div[class*="st-key-main_settings_grid"]

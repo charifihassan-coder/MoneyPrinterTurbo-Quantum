@@ -77,9 +77,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "pos_shorts_safe": "Zone sûre Shorts",
         "display_karaoke": "Karaoke (mot actif en surbrillance)",
         "accounts_expander": "Comptes locaux & Création auto",
-        "accounts_tab_auto": "⚡ Création auto en lot",
-        "accounts_tab_single": "➕ Créer un compte",
-        "accounts_tab_manage": "🗂️ Gérer les comptes ({count})",
+        "accounts_tab_auto": "Création auto en lot",
+        "accounts_tab_single": "Créer un compte",
+        "accounts_tab_manage": "Gérer les comptes ({count})",
         "accounts_prefix": "Préfixe d'identifiant",
         "accounts_count": "Nombre de comptes",
         "accounts_role": "Rôle",
@@ -88,9 +88,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "accounts_created_ok": "{count} compte(s) créé(s) avec succès ! Enregistrez ces identifiants maintenant (affichés une seule fois).",
         "accounts_download_json": "Télécharger identifiants (JSON)",
         "accounts_download_csv": "Télécharger identifiants (CSV)",
-        "accounts_download_pqc": "🛡️ Coffre chiffré PQC (ML-KEM-768)",
-        "pqc_badge_ready": "🛡️ Post-Quantique actif · {openssl} · ML-KEM-768 + ML-DSA-65 + SHA3-512",
-        "pqc_badge_partial": "⚠️ Post-Quantique partiel · {openssl}",
+        "accounts_download_pqc": "Coffre chiffré PQC (ML-KEM-768)",
+        "pqc_badge_ready": "Post-Quantique actif · {openssl} · ML-KEM-768 + ML-DSA-65 + SHA3-512",
+        "pqc_badge_partial": "Post-Quantique partiel · {openssl}",
         "accounts_username": "Nom d'utilisateur",
         "accounts_email": "Email (optionnel)",
         "accounts_password_opt": "Mot de passe (vide = généré automatiquement)",
@@ -108,12 +108,12 @@ _STRINGS: dict[str, dict[str, str]] = {
         "accounts_login_err": "Identifiant ou mot de passe invalide.",
         "accounts_signed_in_as": "Connecté en tant que **{user}** ({role})",
         "accounts_sign_out": "Déconnexion",
-        "quickstart_heading": "Démarrage rapide en 1 clic — Choisissez votre style",
-        "quickstart_pqc_pill": "🛡️ Post-Quantique actif · ML-KEM-768 + ML-DSA-65",
-        "quick_btn_tiktok_viral": "⚡ TikTok / Reels Viral (9:16)",
-        "quick_btn_youtube_shorts": "🚀 YouTube Shorts (9:16)",
-        "quick_btn_youtube_explainer": "🎬 YouTube 16:9 Studio",
-        "quick_btn_instagram_feed": "📸 Instagram Feed (4:5)",
+        "quickstart_heading": "Démarrage rapide — Choisissez un format",
+        "quickstart_pqc_pill": "Post-Quantique actif · ML-KEM-768 + ML-DSA-65",
+        "quick_btn_tiktok_viral": "TikTok / Reels · 9:16",
+        "quick_btn_youtube_shorts": "YouTube Shorts · 9:16",
+        "quick_btn_youtube_explainer": "YouTube Studio · 16:9",
+        "quick_btn_instagram_feed": "Instagram Feed · 4:5",
         "auth_subtitle": "Authentifiez-vous pour accéder à votre studio vidéo local.",
     },
     "en": {
@@ -167,9 +167,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "pos_shorts_safe": "Shorts Safe Zone",
         "display_karaoke": "Karaoke (Active-Word Highlight)",
         "accounts_expander": "Local Accounts & Auto-Provisioning",
-        "accounts_tab_auto": "⚡ Auto-Create Batch",
-        "accounts_tab_single": "➕ Create Single Account",
-        "accounts_tab_manage": "🗂️ Manage Accounts ({count})",
+        "accounts_tab_auto": "Auto-Create Batch",
+        "accounts_tab_single": "Create Single Account",
+        "accounts_tab_manage": "Manage Accounts ({count})",
         "accounts_prefix": "Username prefix",
         "accounts_count": "Number of accounts",
         "accounts_role": "Role",
@@ -178,9 +178,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "accounts_created_ok": "Created {count} account(s)! Save these credentials now (shown once only).",
         "accounts_download_json": "Download Credentials (JSON)",
         "accounts_download_csv": "Download Credentials (CSV)",
-        "accounts_download_pqc": "🛡️ Encrypted PQC Vault (ML-KEM-768)",
-        "pqc_badge_ready": "🛡️ Post-Quantum Ready · {openssl} · ML-KEM-768 + ML-DSA-65 + SHA3-512",
-        "pqc_badge_partial": "⚠️ Partial Post-Quantum · {openssl}",
+        "accounts_download_pqc": "Encrypted PQC Vault (ML-KEM-768)",
+        "pqc_badge_ready": "Post-Quantum Ready · {openssl} · ML-KEM-768 + ML-DSA-65 + SHA3-512",
+        "pqc_badge_partial": "Partial Post-Quantum · {openssl}",
         "accounts_username": "Username",
         "accounts_email": "Email (optional)",
         "accounts_password_opt": "Password (blank = auto-generate)",
@@ -198,12 +198,12 @@ _STRINGS: dict[str, dict[str, str]] = {
         "accounts_login_err": "Invalid username or password.",
         "accounts_signed_in_as": "Signed in as **{user}** ({role})",
         "accounts_sign_out": "Sign Out",
-        "quickstart_heading": "1-Click Quick Start — Pick your video style",
-        "quickstart_pqc_pill": "🛡️ Post-Quantum Ready · ML-KEM-768 + ML-DSA-65",
-        "quick_btn_tiktok_viral": "⚡ TikTok / Reels Viral (9:16)",
-        "quick_btn_youtube_shorts": "🚀 YouTube Shorts (9:16)",
-        "quick_btn_youtube_explainer": "🎬 YouTube 16:9 Studio",
-        "quick_btn_instagram_feed": "📸 Instagram Feed (4:5)",
+        "quickstart_heading": "Quick Start — Choose a format",
+        "quickstart_pqc_pill": "Post-Quantum Ready · ML-KEM-768 + ML-DSA-65",
+        "quick_btn_tiktok_viral": "TikTok / Reels · 9:16",
+        "quick_btn_youtube_shorts": "YouTube Shorts · 9:16",
+        "quick_btn_youtube_explainer": "YouTube Studio · 16:9",
+        "quick_btn_instagram_feed": "Instagram Feed · 4:5",
         "auth_subtitle": "Sign in to unlock your local AI video studio.",
     },
     "zh": {
@@ -257,9 +257,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "pos_shorts_safe": "Shorts 安全区",
         "display_karaoke": "卡拉 OK（当前词高亮）",
         "accounts_expander": "本地账号与自动批量创建",
-        "accounts_tab_auto": "⚡ 自动批量创建",
-        "accounts_tab_single": "➕ 创建单个账号",
-        "accounts_tab_manage": "🗂️ 管理账号 ({count})",
+        "accounts_tab_auto": "自动批量创建",
+        "accounts_tab_single": "创建单个账号",
+        "accounts_tab_manage": "管理账号 ({count})",
         "accounts_prefix": "用户名前缀",
         "accounts_count": "账号数量",
         "accounts_role": "角色",
@@ -268,9 +268,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "accounts_created_ok": "已成功创建 {count} 个账号！请立即保存以下凭据（仅显示一次）。",
         "accounts_download_json": "下载凭据 (JSON)",
         "accounts_download_csv": "下载凭据 (CSV)",
-        "accounts_download_pqc": "🛡️ 后量子加密保险箱 (ML-KEM-768)",
-        "pqc_badge_ready": "🛡️ 后量子加密就绪 · {openssl} · ML-KEM-768 + ML-DSA-65 + SHA3-512",
-        "pqc_badge_partial": "⚠️ 后量子部分支持 · {openssl}",
+        "accounts_download_pqc": "后量子加密保险箱 (ML-KEM-768)",
+        "pqc_badge_ready": "后量子加密就绪 · {openssl} · ML-KEM-768 + ML-DSA-65 + SHA3-512",
+        "pqc_badge_partial": "后量子部分支持 · {openssl}",
         "accounts_username": "用户名",
         "accounts_email": "邮箱（可选）",
         "accounts_password_opt": "密码（留空则自动生成强密码）",
@@ -288,12 +288,12 @@ _STRINGS: dict[str, dict[str, str]] = {
         "accounts_login_err": "用户名或密码无效。",
         "accounts_signed_in_as": "当前账号：**{user}** ({role})",
         "accounts_sign_out": "退出登录",
-        "quickstart_heading": "一键快速开始 — 选择创作风格",
-        "quickstart_pqc_pill": "🛡️ 后量子加密就绪 · ML-KEM-768 + ML-DSA-65",
-        "quick_btn_tiktok_viral": "⚡ TikTok / Reels 爆款 (9:16)",
-        "quick_btn_youtube_shorts": "🚀 YouTube Shorts (9:16)",
-        "quick_btn_youtube_explainer": "🎬 YouTube 16:9 横屏",
-        "quick_btn_instagram_feed": "📸 Instagram 信息流 (4:5)",
+        "quickstart_heading": "快速开始 — 选择视频格式",
+        "quickstart_pqc_pill": "后量子加密就绪 · ML-KEM-768 + ML-DSA-65",
+        "quick_btn_tiktok_viral": "TikTok / Reels · 9:16",
+        "quick_btn_youtube_shorts": "YouTube Shorts · 9:16",
+        "quick_btn_youtube_explainer": "YouTube 横屏 · 16:9",
+        "quick_btn_instagram_feed": "Instagram 信息流 · 4:5",
         "auth_subtitle": "请登录以访问您的本地 AI 视频创作工作台。",
     },
 }
@@ -318,7 +318,7 @@ def _accounts_auth_is_enabled() -> bool:
 
 
 def render_step_header(step_num: int, title: str) -> None:
-    """Render a numbered Obsidian Studio card header (01..04)."""
+    """Render an Apple HIG Studio card header (01..04)."""
     idx = max(1, min(4, int(step_num)))
     safe_title = html.escape(str(title))
     st.markdown(
@@ -346,7 +346,8 @@ def render_webui_auth_gate(ui_language: str) -> bool:
 
     st.markdown(
         f'<div class="mpt-auth-hero">'
-        f'<h2>🔒 {html.escape(t(ui_language, "auth_title"))}</h2>'
+        f'<span class="mpt-brand__quantum-pill" style="margin-bottom:0.65rem;">Quantum Studio</span>'
+        f'<h2>{html.escape(t(ui_language, "auth_title"))}</h2>'
         f'<p>{html.escape(t(ui_language, "auth_subtitle"))}</p>'
         f"</div>",
         unsafe_allow_html=True,
@@ -452,7 +453,7 @@ def render_accounts_panel(ui_language: str, set_runtime_config) -> None:
             st.session_state.pop("mpt_webui_account", None)
             st.rerun()
 
-    with st.expander(f"👥 {t(ui_language, 'accounts_expander')}", expanded=False):
+    with st.expander(t(ui_language, "accounts_expander"), expanded=False):
         tab_auto, tab_single, tab_manage = st.tabs(
             [
                 t(ui_language, "accounts_tab_auto"),
@@ -490,7 +491,7 @@ def render_accounts_panel(ui_language: str, set_runtime_config) -> None:
             )
 
             if st.button(
-                f"⚡ {t(ui_language, 'accounts_auto_btn')}",
+                t(ui_language, "accounts_auto_btn"),
                 type="primary",
                 key="acct_auto_create_btn",
             ):
@@ -782,13 +783,14 @@ def render_quickstart_strip(ui_language: str, set_runtime_config) -> None:
     apply_pending_preset(ui_language, set_runtime_config)
     pqc_ok = bool(pqc_crypto.get_pqc_status().get("ready"))
     hint_html = (
-        f'<span class="mpt-quickstart-hint">{html.escape(t(ui_language, "quickstart_pqc_pill"))}</span>'
+        f'<span class="mpt-quickstart-hint"><span class="mpt-quickstart-dot"></span>'
+        f'{html.escape(t(ui_language, "quickstart_pqc_pill"))}</span>'
         if pqc_ok
         else ""
     )
     st.markdown(
         f'<div class="mpt-quickstart-label">'
-        f'<span>✨ {html.escape(t(ui_language, "quickstart_heading"))}</span>'
+        f'<span>{html.escape(t(ui_language, "quickstart_heading"))}</span>'
         f"{hint_html}"
         f"</div>",
         unsafe_allow_html=True,
@@ -825,7 +827,7 @@ def render_preset_bar(ui_language: str, set_runtime_config) -> None:
             return "★ " + presets.preset_label(opt.removeprefix("builtin:"), ui_language)
         return "👤 " + opt.removeprefix("user:")
 
-    with st.expander(f"✨ {t(ui_language, 'preset_bar_title')}", expanded=False):
+    with st.expander(t(ui_language, "preset_bar_title"), expanded=False):
         c1, c2, c3, c4 = st.columns([3, 1, 2, 1])
         chosen = c1.selectbox(
             t(ui_language, "preset_select"),
@@ -920,7 +922,7 @@ def render_preset_bar(ui_language: str, set_runtime_config) -> None:
 
 def render_pro_studio_controls(ui_language: str, params, set_runtime_config) -> None:
     """Render Pro Studio expander for narrative preset, karaoke styling, FFmpeg audio mastering, and overlays."""
-    with st.expander(f"🎛️ {t(ui_language, 'pro_studio_expander')}", expanded=False):
+    with st.expander(t(ui_language, "pro_studio_expander"), expanded=False):
         col_a, col_b, col_c = st.columns(3)
 
         with col_a:
@@ -1043,7 +1045,7 @@ def render_live_subtitle_preview_panel(ui_language: str, params) -> None:
     """Render an interactive Pillow subtitle & safe-zone preview inside Col 4."""
     if not params.subtitle_enabled:
         return
-    with st.expander(f"👁️ {t(ui_language, 'preview_title')}", expanded=False):
+    with st.expander(t(ui_language, "preview_title"), expanded=False):
         show_zones = st.checkbox(
             t(ui_language, "preview_safe_zones"),
             value=True,
@@ -1145,18 +1147,19 @@ def render_preflight_summary_bar(ui_language: str, params) -> None:
         else "Off"
     )
     pqc_chip = (
-        '<span class="mpt-chip mpt-chip--emerald">🛡️ PQC FIPS 203/204</span>'
+        '<span class="mpt-chip mpt-chip--green">'
+        '<span class="mpt-quickstart-dot"></span>PQC FIPS 203/204</span>'
         if pqc_crypto.get_pqc_status().get("ready")
         else ""
     )
     st.markdown(
         f'<div class="mpt-preflight-dock">'
         f'<span class="mpt-preflight-title">{html.escape(t(ui_language, "preflight_title"))}</span>'
-        f'<span class="mpt-chip mpt-chip--cyan">LLM · {llm_provider}</span>'
+        f'<span class="mpt-chip mpt-chip--blue">LLM · {llm_provider}</span>'
         f'<span class="mpt-chip">Source · {source_val}</span>'
-        f'<span class="mpt-chip mpt-chip--violet">{aspect_val} · {fit_val}</span>'
+        f'<span class="mpt-chip mpt-chip--indigo">{aspect_val} · {fit_val}</span>'
         f'<span class="mpt-chip">Codec · {codec}</span>'
-        f'<span class="mpt-chip mpt-chip--amber">Audio · {audio_tag}</span>'
+        f'<span class="mpt-chip mpt-chip--orange">Audio · {audio_tag}</span>'
         f'<span class="mpt-chip">Captions · {sub_tag}</span>'
         f"{pqc_chip}"
         f"</div>",
